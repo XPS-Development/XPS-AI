@@ -163,6 +163,14 @@ class ChargeCorrectionUseCases:
         if name is None:
             raise ValueError(f"Peak {peak_id} has no reference position")
         parameter = peak.get_param(name)
+        if parameter.expr:
+            current = {
+                (component.id_, pname): (param.value, param.lower, param.upper, param.expr)
+                for component in collection.objects_index.values()
+                if isinstance(component, Component)
+                for pname, param in component.parameters.items()
+            }
+            validate_transferred_expressions(current, {(peak_id, name)})
         current_position = (estimated_values or {}).get((peak_id, name), parameter.value)
         if not math.isfinite(target) or not math.isfinite(current_position):
             raise ValueError("Reference position and target must be finite")

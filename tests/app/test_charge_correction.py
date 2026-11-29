@@ -433,3 +433,17 @@ def test_scaled_constraint_rejects_even_equal_shifts(simple_collection):
         service.preview("p1", 0, ["s1", "s2"], confirm_unknown_scale=True)
     assert first.get_param("cen").value == 1
     assert second.get_param("cen").value == 2
+
+
+def test_stale_linked_reference_is_rejected_before_delta_calculation(simple_collection):
+    _second_spectrum(simple_collection)
+    first = simple_collection.get_typed("p1", Peak)
+    second = simple_collection.get_typed("p2", Peak)
+    first.set_param("cen", value=0, expr="p2 + 2")
+    second.set_param("cen", value=1)
+    service = ChargeCorrectionUseCases(CoreContext.from_collection(simple_collection))
+    # The proposed shift would make the stale value match the expression, but
+    # it must not be used as a reference position in the first place.
+    with pytest.raises(ValueError, match="Conflicting expression"):
+        service.preview("p1", 3, ["s1"], confirm_unknown_scale=True)
+    assert simple_collection.get_typed("s1", Spectrum).charge_correction == 0
