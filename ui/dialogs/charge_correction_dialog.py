@@ -1,5 +1,7 @@
 """Dialog for selecting reference peaks and charge-correction targets."""
 
+from typing import TYPE_CHECKING
+
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QDoubleValidator
 from PySide6.QtWidgets import (
@@ -19,6 +21,9 @@ from PySide6.QtWidgets import (
 
 from ui.controller import ControllerWrapper
 
+if TYPE_CHECKING:
+    from app.usecases.charge_correction import ChargeCorrectionPreview
+
 
 class ChargeCorrectionDialog(QDialog):
     """Preview and apply a correction to explicitly selected spectra."""
@@ -28,6 +33,7 @@ class ChargeCorrectionDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self._controller = controller
+        self._preview: ChargeCorrectionPreview | None = None
         self._spectra, self._references = controller.charge_correction_options()
         self.setWindowTitle("Charge correction")
         self.resize(560, 560)
@@ -147,6 +153,7 @@ class ChargeCorrectionDialog(QDialog):
 
     def _update_preview(self, *_args: object) -> None:
         ok = self.buttons.button(QDialogButtonBox.StandardButton.Ok)
+        self._preview = None
         try:
             peak_id = self.reference.currentData()
             if not peak_id or not self.target.text().strip():
@@ -177,29 +184,16 @@ class ChargeCorrectionDialog(QDialog):
             for sid, old, new in preview.corrections
         )
         self.preview_label.setText("\n".join(lines))
+        self._preview = preview
         ok.setEnabled(True)
 
     def _apply(self) -> None:
         try:
-            kwargs = dict(
-                confirm_unknown_scale=self.confirm_unknown.isChecked(),
-                fix_reference=self.fix_reference.isChecked() and self.fix_reference.isEnabled(),
+            if self._preview is None:
+                raise ValueError("Preview the correction before applying it")
+            self._controller.apply_charge_correction_preview(
+                self._preview, fit_group=self.estimate.isChecked() and self.fit_group.isChecked()
             )
-            if self.estimate.isChecked():
-                self._controller.apply_estimated_charge_correction(
-                    self.reference.currentData(),
-                    float(self.target.text()),
-                    self._selected_ids(),
-                    fit_group=self.fit_group.isChecked(),
-                    **kwargs,
-                )
-            else:
-                self._controller.apply_charge_correction(
-                    self.reference.currentData(),
-                    float(self.target.text()),
-                    self._selected_ids(),
-                    **kwargs,
-                )
         except (ValueError, KeyError, RuntimeError) as exc:
             QMessageBox.warning(self, "Charge correction", str(exc))
             self._update_preview()

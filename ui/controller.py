@@ -295,6 +295,17 @@ class ControllerWrapper(QObject):
             fit_group=fit_group,
         )
 
+    def apply_charge_correction_preview(
+        self,
+        preview: ChargeCorrectionPreview,
+        *,
+        fit_group: bool = False,
+    ) -> None:
+        """Install a checked preview and emit refresh signals."""
+        self._mutate(
+            self._orchestrator.apply_charge_correction_preview, preview, fit_group=fit_group
+        )
+
     def preview_fit_scope(
         self,
         *,
@@ -857,9 +868,10 @@ class ControllerWrapper(QObject):
         **kwargs: Any,
     ) -> _T:
         """Run an orchestrator mutation and emit refresh flags from the command layer."""
-        result = fn(*args, **kwargs)
-        self._emit_refresh(self._orchestrator.consume_pending_ui_refresh())
-        return result
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            self._emit_refresh(self._orchestrator.consume_pending_ui_refresh())
 
     def _emit_refresh(self, flags: UiRefresh) -> None:
         """Emit Qt signals for the given refresh bit flags."""

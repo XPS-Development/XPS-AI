@@ -176,6 +176,7 @@ def apply_safe_execution_to_class(
         "reset_charge_correction",
         "estimate_charge_correction",
         "apply_estimated_charge_correction",
+        "apply_charge_correction_preview",
     ),
 ) -> _C:
     """

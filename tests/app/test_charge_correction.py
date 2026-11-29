@@ -158,7 +158,9 @@ def test_shift_preserves_evaluated_curves_and_irregular_grid(simple_collection):
 
 
 def test_custom_model_energy_contract_controls_reference_and_transfer(simple_collection):
+    from app.dto_service import DTOService
     from core.math_models import ParameterSpec
+    from core.post_processing import step_from_components
 
     class CustomPeak(PseudoVoigtPeakModel):
         name = "custom-reference"
@@ -182,6 +184,8 @@ def test_custom_model_energy_contract_controls_reference_and_transfer(simple_col
     assert peak.get_param("edge").value == 4
     assert peak.get_param("width").value == 1
     assert not peak.get_param("position").vary
+    descriptor = step_from_components("s1", [DTOService(ctx).get_component("custom")]).peaks[0]
+    assert descriptor.position == 1
     executor.execute(service.reset(["s1"]))
     assert peak.get_param("position").value == 2
     assert peak.get_param("edge").value == 5
@@ -333,3 +337,52 @@ def test_transitive_constraint_outside_selection_blocks_transfer(simple_collecti
         simple_collection.get_typed(sid, Spectrum).charge_correction == 0
         for sid in ("s1", "s2", "s3")
     )
+
+
+def test_saved_correction_can_reset_after_reference_deletion(simple_collection):
+    from core.io.serialization import deserialize, serialize
+
+    ctx = CoreContext.from_collection(simple_collection)
+    executor = CommandExecutor(ctx, UndoRedoStack(), create_default_registry())
+    executor.execute(
+        ChargeCorrectionUseCases(ctx).preview("p1", -1, ["s1"], confirm_unknown_scale=True).change
+    )
+    simple_collection.remove("p1")
+    restored_result = deserialize(serialize(simple_collection), mode="new")
+    assert isinstance(restored_result, tuple)
+    restored, _ = restored_result
+    spectrum = restored.get_typed("s1", Spectrum)
+    assert spectrum.correction_reference_peak_id == "p1"
+    assert spectrum.charge_correction == -1
+    np.testing.assert_array_equal(spectrum.working_x, spectrum.x - 1)
+    restored_ctx = CoreContext.from_collection(restored)
+    restored_executor = CommandExecutor(restored_ctx, UndoRedoStack(), create_default_registry())
+    restored_executor.execute(ChargeCorrectionUseCases(restored_ctx).reset(["s1"]))
+    assert spectrum.charge_correction == 0
+    assert spectrum.correction_reference_peak_id is None
+    np.testing.assert_array_equal(spectrum.working_x, spectrum.x)
+
+
+def test_estimated_preview_is_applied_once_and_rejects_stale_state(simple_collection, monkeypatch):
+    import app.orchestration as orchestration
+    from app.parameters import AppParameters
+
+    app = orchestration.AppOrchestrator(simple_collection, AppParameters())
+    original_optimize = orchestration.optimize
+    calls = []
+
+    def count(*args, **kwargs):
+        calls.append(1)
+        return original_optimize(*args, **kwargs)
+
+    monkeypatch.setattr(orchestration, "optimize", count)
+    preview = app.estimate_charge_correction("p1", -1, ["s1"], confirm_unknown_scale=True)
+    assert len(calls) == 1
+    app.apply_charge_correction_preview(preview)
+    assert len(calls) == 1
+    app.undo()
+    preview = app.preview_charge_correction("p1", -1, ["s1"], confirm_unknown_scale=True)
+    simple_collection.get_typed("p1", Peak).set_param("sig", value=2)
+    with pytest.raises(ValueError, match="document changed"):
+        app.apply_charge_correction_preview(preview)
+    assert simple_collection.get_typed("s1", Spectrum).charge_correction == 0

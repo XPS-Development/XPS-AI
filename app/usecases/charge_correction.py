@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
@@ -28,6 +29,7 @@ class ChargeCorrectionPreview:
     delta: float
     corrections: tuple[tuple[str, float, float], ...]
     change: ApplyChargeCorrection
+    document_stamp: str
 
 
 @dataclass(frozen=True)
@@ -60,6 +62,49 @@ class ChargeCorrectionUseCases:
 
     def __init__(self, ctx: CoreContext) -> None:
         self._ctx = ctx
+
+    def document_stamp(self) -> str:
+        """Identify all numerical and constraint inputs used by a prepared preview."""
+        collection = self._ctx.query.collection
+        digest = hashlib.sha256(collection.generation.encode())
+        for obj in sorted(collection.objects_index.values(), key=lambda item: item.id_):
+            digest.update(repr((obj.id_, obj.parent_id, type(obj).__name__)).encode())
+            if isinstance(obj, Spectrum):
+                digest.update(
+                    repr((obj.x.dtype.str, obj.x.shape, obj.y.dtype.str, obj.y.shape)).encode()
+                )
+                digest.update(obj.x.tobytes())
+                digest.update(obj.y.tobytes())
+                digest.update(
+                    repr(
+                        (
+                            obj.charge_correction,
+                            obj.energy_scale,
+                            obj.correction_reference_spectrum_id,
+                            obj.correction_reference_peak_id,
+                            obj.correction_target,
+                        )
+                    ).encode()
+                )
+            elif isinstance(obj, Region):
+                digest.update(repr(obj.slice_).encode())
+            elif isinstance(obj, Component):
+                digest.update(
+                    repr(
+                        (
+                            obj.model.name,
+                            obj.model.absolute_energy_parameters,
+                            obj.model.reference_position_parameter,
+                        )
+                    ).encode()
+                )
+                for name, param in sorted(obj.parameters.items()):
+                    digest.update(
+                        repr(
+                            (name, param.value, param.lower, param.upper, param.vary, param.expr)
+                        ).encode()
+                    )
+        return digest.hexdigest()
 
     def options(self) -> tuple[tuple[ChargeSpectrumOption, ...], tuple[ChargeReferenceOption, ...]]:
         """Project selectable spectra and reference peaks without exposing domain objects."""
@@ -156,6 +201,7 @@ class ChargeCorrectionUseCases:
             delta,
             tuple((s.id_, s.charge_correction, s.charge_correction + delta) for s in spectra),
             change,
+            self.document_stamp(),
         )
 
     def reset(self, spectrum_ids: Sequence[str]) -> ApplyChargeCorrection:
@@ -204,6 +250,10 @@ class ChargeCorrectionUseCases:
                 if moved or fix or key in (estimated_values or {}):
                     if not math.isfinite(value) or math.isnan(lower) or math.isnan(upper):
                         raise ValueError(f"Invalid shifted parameter {component.id_}.{name}")
+                    if (math.isfinite(param.lower) and not math.isfinite(lower)) or (
+                        math.isfinite(param.upper) and not math.isfinite(upper)
+                    ):
+                        raise ValueError(f"Shifted bounds overflow: {component.id_}.{name}")
                     if not lower <= value <= upper:
                         raise ValueError(f"Parameter outside bounds: {component.id_}.{name}")
                     updates.append(

@@ -288,6 +288,7 @@ class AppOrchestrator:
         fix_reference: bool = True,
     ) -> ChargeCorrectionPreview:
         """Fit the reference region with a temporarily free position, without writing state."""
+        initial_stamp = self._charge_correction.document_stamp()
         _, references = self._charge_correction.options()
         reference = next((ref for ref in references if ref.peak_id == peak_id), None)
         if reference is None:
@@ -315,6 +316,8 @@ class AppOrchestrator:
         results = optimize(
             build_contexts(region_reprs), require_success=True, **self._params.optimization_kwargs
         )
+        if self._charge_correction.document_stamp() != initial_stamp:
+            raise ValueError("The document changed during reference estimation; preview again")
         estimated = {
             (result.component_id, name): value
             for result in results
@@ -355,6 +358,24 @@ class AppOrchestrator:
         self.execute(preview.change)
         if fit_group:
             self.optimize_regions(spectrum_ids=spectrum_ids)
+
+    def apply_charge_correction_preview(
+        self,
+        preview: ChargeCorrectionPreview,
+        *,
+        fit_group: bool = False,
+    ) -> None:
+        """Apply exactly the previewed state if its document inputs are still current."""
+        if preview.document_stamp != self._charge_correction.document_stamp():
+            raise ValueError("The document changed after the preview; preview again")
+        self.execute(preview.change)
+        if fit_group:
+            try:
+                self.optimize_regions(
+                    spectrum_ids=[state.spectrum_id for state in preview.change.spectra]
+                )
+            except Exception as exc:
+                raise RuntimeError(f"Correction applied, but group fit failed: {exc}") from exc
 
     def execute_optional(self, change: BaseChange | None) -> None:
         """Execute ``change`` when it is not ``None``; otherwise no-op."""
