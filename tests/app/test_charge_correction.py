@@ -116,3 +116,72 @@ def test_reference_estimation_failure_does_not_modify_document(simple_collection
     assert simple_collection.get_typed("s1", Spectrum).charge_correction == 0
     assert simple_collection.get_typed("p1", Peak).get_param("cen").value == 0
     assert not app.can_undo
+
+
+@pytest.mark.parametrize("expression", ["p1 * 2", "missing + 2", "p2 + 2"])
+def test_conflicting_or_invalid_constraints_leave_document_unchanged(simple_collection, expression):
+    _second_spectrum(simple_collection)
+    ctx = CoreContext.from_collection(simple_collection)
+    second = simple_collection.get_typed("p2", Peak)
+    second.set_param("cen", expr=expression)
+    raw = simple_collection.get_typed("s1", Spectrum).x.copy()
+    with pytest.raises(ValueError, match="expression"):
+        ChargeCorrectionUseCases(ctx).preview("p1", -1, ["s1", "s2"], confirm_unknown_scale=True)
+    np.testing.assert_array_equal(simple_collection.get_typed("s1", Spectrum).x, raw)
+    assert simple_collection.get_typed("s1", Spectrum).charge_correction == 0
+    assert simple_collection.get_typed("p1", Peak).get_param("cen").value == 0
+    assert second.get_param("cen").expr == expression
+
+
+def test_shift_preserves_evaluated_curves_and_irregular_grid(simple_collection):
+    from app.query_service import QueryService
+    from core.evaluation import component_y
+
+    spectrum = simple_collection.get_typed("s1", Spectrum)
+    spectrum.x = np.linspace(-10, 10, len(spectrum.x)) ** 3
+    original = spectrum.x.copy()
+    ctx = CoreContext.from_collection(simple_collection)
+    query = QueryService(ctx)
+    region, components = query.get_region_dto_repr("r1")
+    before = [component_y(component, region.x, region.y) for component in components]
+    executor = CommandExecutor(ctx, UndoRedoStack(), create_default_registry())
+    executor.execute(
+        ChargeCorrectionUseCases(ctx).preview("p1", -1, ["s1"], confirm_unknown_scale=True).change
+    )
+    shifted_region, shifted_components = query.get_region_dto_repr("r1")
+    for expected, component in zip(before, shifted_components, strict=True):
+        np.testing.assert_allclose(
+            component_y(component, shifted_region.x, shifted_region.y), expected, atol=1e-12
+        )
+    executor.execute(ChargeCorrectionUseCases(ctx).reset(["s1"]))
+    np.testing.assert_array_equal(ctx.data.get_spectrum_data("s1")[0], original)
+
+
+def test_custom_model_energy_contract_controls_reference_and_transfer(simple_collection):
+    from core.math_models import ParameterSpec
+
+    class CustomPeak(PseudoVoigtPeakModel):
+        name = "custom-reference"
+        parameter_schema = (
+            ParameterSpec("position", 0),
+            ParameterSpec("edge", 5),
+            ParameterSpec("width", 1),
+        )
+        absolute_energy_parameters = ("position", "edge")
+        reference_position_parameter = "position"
+
+    peak = Peak(
+        model=CustomPeak(), region_id="r1", component_id="custom", position=2, edge=5, width=1
+    )
+    simple_collection.add(peak)
+    ctx = CoreContext.from_collection(simple_collection)
+    service = ChargeCorrectionUseCases(ctx)
+    executor = CommandExecutor(ctx, UndoRedoStack(), create_default_registry())
+    executor.execute(service.preview("custom", 1, ["s1"], confirm_unknown_scale=True).change)
+    assert peak.get_param("position").value == 1
+    assert peak.get_param("edge").value == 4
+    assert peak.get_param("width").value == 1
+    assert not peak.get_param("position").vary
+    executor.execute(service.reset(["s1"]))
+    assert peak.get_param("position").value == 2
+    assert peak.get_param("edge").value == 5

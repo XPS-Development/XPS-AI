@@ -45,7 +45,7 @@ def saved(simple_collection):
 def test_series_full_round_trip_through_dict_and_json(saved, tmp_path):
     collection, definition = saved
     data = serialize(collection)
-    assert data["version"] == "1.2"
+    assert data["version"] == VERSION
     assert "metrics" not in data["post_processing"][0]
     restored, _ = new_document(deserialize(data, mode="new"))
     assert restored.post_processing == {"pp": definition}
@@ -178,4 +178,4 @@ def test_new_v1_document_starts_without_series():
     assert isinstance(restored, CoreCollection)
     assert restored.post_processing == {}
     assert metadata.collection is restored
-    assert VERSION == "1.2"
+    assert VERSION == "1.3"
