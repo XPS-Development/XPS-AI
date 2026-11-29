@@ -86,8 +86,8 @@ class TestBuildContexts:
         assert contexts[0].id_ == contexts[1].id_
         assert len(contexts[0].components) == len(contexts[1].components)
 
-    def test_all_inactive_subtracted_even_with_expr_on_params(self):
-        """All vary=False subtracts from y and excludes the component; expr does not block that."""
+    def test_expression_component_remains_in_fit_when_parameters_are_fixed(self):
+        """Expression-driven components must be evaluated as their dependencies vary."""
         x = np.linspace(0, 10, 30)
         y = np.zeros_like(x)
         leader = _make_component(
@@ -122,8 +122,10 @@ class TestBuildContexts:
         )
         reg = RegionDTO(id_="r1", parent_id="s1", normalized=False, x=x, y=y)
         contexts = build_contexts([(reg, (leader, slave))])
-        assert len(contexts[0].components) == 1
-        assert contexts[0].components[0].id_ == "lead123456"
+        assert {component.id_ for component in contexts[0].components} == {
+            "lead123456",
+            "slave12345",
+        }
 
 
 def _make_component(

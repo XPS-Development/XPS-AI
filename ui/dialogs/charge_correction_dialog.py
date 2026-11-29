@@ -75,6 +75,11 @@ class ChargeCorrectionDialog(QDialog):
         self.fix_reference = QCheckBox("Fix reference position at the target", self)
         self.fix_reference.setChecked(True)
         layout.addWidget(self.fix_reference)
+        self.estimate = QCheckBox("Estimate reference position with a fit before correction", self)
+        layout.addWidget(self.estimate)
+        self.fit_group = QCheckBox("Fit selected spectra after correction", self)
+        self.fit_group.setEnabled(False)
+        layout.addWidget(self.fit_group)
         self.preview_label = QLabel(self)
         self.preview_label.setWordWrap(True)
         layout.addWidget(self.preview_label)
@@ -89,6 +94,7 @@ class ChargeCorrectionDialog(QDialog):
         self.targets.itemChanged.connect(self._update_preview)
         self.confirm_unknown.toggled.connect(self._update_preview)
         self.fix_reference.toggled.connect(self._update_preview)
+        self.estimate.toggled.connect(self._estimate_changed)
         self._reference_changed()
 
     def _selected_ids(self) -> list[str]:
@@ -108,6 +114,9 @@ class ChargeCorrectionDialog(QDialog):
         spectrum = next(s for s in self._spectra if s.id_ == reference.spectrum_id)
         self.current.setText(f"{reference.position:.4f} eV ({spectrum.scale or 'unknown scale'})")
         self.fix_reference.setEnabled(not bool(reference.expr))
+        self.estimate.setEnabled(not bool(reference.expr))
+        if reference.expr:
+            self.estimate.setChecked(False)
         for i in range(self.targets.count()):
             item = self.targets.item(i)
             required = item.data(Qt.ItemDataRole.UserRole) == reference.spectrum_id
@@ -120,25 +129,37 @@ class ChargeCorrectionDialog(QDialog):
             )
         self._update_preview()
 
+    def _estimate_changed(self, checked: bool) -> None:
+        self.fit_group.setEnabled(checked)
+        self._update_preview()
+
     def _update_preview(self, *_args: object) -> None:
         ok = self.buttons.button(QDialogButtonBox.StandardButton.Ok)
         try:
             peak_id = self.reference.currentData()
             if not peak_id or not self.target.text().strip():
                 raise ValueError("Choose a reference peak and enter a target energy.")
-            preview = self._controller.preview_charge_correction(
+            preview_fn = (
+                self._controller.estimate_charge_correction
+                if self.estimate.isChecked()
+                else self._controller.preview_charge_correction
+            )
+            preview = preview_fn(
                 peak_id,
                 float(self.target.text()),
                 self._selected_ids(),
                 confirm_unknown_scale=self.confirm_unknown.isChecked(),
                 fix_reference=self.fix_reference.isChecked() and self.fix_reference.isEnabled(),
             )
-        except (ValueError, KeyError) as exc:
+        except (ValueError, KeyError, RuntimeError) as exc:
             self.preview_label.setText(str(exc))
             ok.setEnabled(False)
             return
         names = {s.id_: s.name for s in self._spectra}
-        lines = [f"Additional shift: {preview.delta:+.4f} eV"]
+        lines = [
+            f"Reference position: {preview.current_position:.4f} eV; "
+            f"additional shift: {preview.delta:+.4f} eV"
+        ]
         lines.extend(
             f"{names.get(sid, sid)}: {old:+.4f} → {new:+.4f} eV"
             for sid, old, new in preview.corrections
@@ -148,14 +169,26 @@ class ChargeCorrectionDialog(QDialog):
 
     def _apply(self) -> None:
         try:
-            self._controller.apply_charge_correction(
-                self.reference.currentData(),
-                float(self.target.text()),
-                self._selected_ids(),
+            kwargs = dict(
                 confirm_unknown_scale=self.confirm_unknown.isChecked(),
                 fix_reference=self.fix_reference.isChecked() and self.fix_reference.isEnabled(),
             )
-        except (ValueError, KeyError) as exc:
+            if self.estimate.isChecked():
+                self._controller.apply_estimated_charge_correction(
+                    self.reference.currentData(),
+                    float(self.target.text()),
+                    self._selected_ids(),
+                    fit_group=self.fit_group.isChecked(),
+                    **kwargs,
+                )
+            else:
+                self._controller.apply_charge_correction(
+                    self.reference.currentData(),
+                    float(self.target.text()),
+                    self._selected_ids(),
+                    **kwargs,
+                )
+        except (ValueError, KeyError, RuntimeError) as exc:
             QMessageBox.warning(self, "Charge correction", str(exc))
             self._update_preview()
             return

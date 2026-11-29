@@ -610,7 +610,7 @@ def deserialize(
     *,
     mode: LoadMode = "replace",
 ) -> DeserializeResult:
-    """Load a complete document transactionally, accepting versions 1.0 and 1.2.
+    """Load a complete document transactionally, accepting versions 1.0, 1.2 and 1.3.
 
     New returns a fresh (collection, metadata) pair. Replace requires both
     existing stores and updates them in place. Append preserves existing object
@@ -621,7 +621,9 @@ def deserialize(
     if mode not in ("append", "replace", "new"):
         raise ValueError(f"Invalid load mode: {mode}")
     if data.get("version") not in ("1.0", "1.2", VERSION):
-        raise ValueError(f"Version mismatch: expected 1.0 or {VERSION}, got {data.get('version')}")
+        raise ValueError(
+            f"Version mismatch: expected 1.0, 1.2 or {VERSION}, got {data.get('version')}"
+        )
     if mode == "new" and (collection is not None or metadata_service is not None):
         raise ValueError("mode='new' requires collection and metadata_service to be None")
     if mode == "replace" and (collection is None or metadata_service is None):

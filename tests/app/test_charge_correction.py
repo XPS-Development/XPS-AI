@@ -77,3 +77,42 @@ def test_scale_and_reference_validation(simple_collection):
     simple_collection.get_typed("s2", Spectrum).energy_scale = "KE"
     with pytest.raises(ValueError, match="cannot be mixed"):
         service.preview("p1", 1, ["s1", "s2"], confirm_unknown_scale=True)
+
+
+def test_estimate_fixed_reference_is_transactional(simple_collection):
+    from app.orchestration import AppOrchestrator
+    from app.parameters import AppParameters
+
+    peak = simple_collection.get_typed("p1", Peak)
+    peak.set_param("cen", value=0.4, vary=False)
+    app = AppOrchestrator(simple_collection, AppParameters())
+    preview = app.estimate_charge_correction("p1", -1, ["s1"], confirm_unknown_scale=True)
+    assert abs(preview.current_position) < 0.1
+    assert peak.get_param("cen").value == 0.4
+    assert not app.can_undo
+    app.apply_estimated_charge_correction("p1", -1, ["s1"], confirm_unknown_scale=True)
+    assert peak.get_param("cen").value == pytest.approx(-1)
+    assert not peak.get_param("cen").vary
+    assert simple_collection.get_typed("s1", Spectrum).charge_correction == pytest.approx(
+        preview.delta
+    )
+    app.undo()
+    assert peak.get_param("cen").value == 0.4
+    assert not peak.get_param("cen").vary
+
+
+def test_reference_estimation_failure_does_not_modify_document(simple_collection, monkeypatch):
+    from app.orchestration import AppOrchestrator
+    from app.parameters import AppParameters
+
+    app = AppOrchestrator(simple_collection, AppParameters())
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("estimation failed")
+
+    monkeypatch.setattr("app.orchestration.optimize", fail)
+    with pytest.raises(RuntimeError, match="estimation failed"):
+        app.apply_estimated_charge_correction("p1", -1, ["s1"], confirm_unknown_scale=True)
+    assert simple_collection.get_typed("s1", Spectrum).charge_correction == 0
+    assert simple_collection.get_typed("p1", Peak).get_param("cen").value == 0
+    assert not app.can_undo

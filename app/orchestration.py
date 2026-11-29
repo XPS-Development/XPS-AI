@@ -6,12 +6,15 @@ for running services, applying changes (create/update/metadata/remove), and undo
 """
 
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Literal
 
 from numpy.typing import NDArray
 
 from core.collection import CoreCollection
+from core.fitting.fit_scope import format_expression_problems
+from core.fitting.optimization import build_contexts, optimize
 from core.metadata import Metadata
 from core.post_processing import LinkConstraints, MatchingResult, MatchingSettings
 from core.services import CoreContext
@@ -274,6 +277,84 @@ class AppOrchestrator:
     def reset_charge_correction(self, spectrum_ids: Sequence[str]) -> None:
         """Undo accumulated corrections on the selected spectra."""
         self.execute(self._charge_correction.reset(spectrum_ids))
+
+    def estimate_charge_correction(
+        self,
+        peak_id: str,
+        target: float,
+        spectrum_ids: Sequence[str],
+        *,
+        confirm_unknown_scale: bool = False,
+        fix_reference: bool = True,
+    ) -> ChargeCorrectionPreview:
+        """Fit the reference region with a temporarily free position, without writing state."""
+        _, references = self._charge_correction.options()
+        reference = next((ref for ref in references if ref.peak_id == peak_id), None)
+        if reference is None:
+            raise ValueError("Reference peak is unavailable")
+        if reference.expr:
+            raise ValueError(
+                "A position controlled by an expression cannot be freed for estimation"
+            )
+        scope = self._analysis.preview_fit_scope(region_ids=[reference.region_id])
+        if scope.expression_problems:
+            raise ValueError(format_expression_problems(scope.expression_problems))
+        region_reprs = []
+        for region_id in scope.expanded_region_ids:
+            region, components = self._query.get_region_dto_repr(region_id, normalized=False)
+            temporary = []
+            for component in components:
+                if component.id_ == peak_id:
+                    name = component.model.reference_position_parameter
+                    assert name is not None
+                    params = dict(component.parameters)
+                    params[name] = replace(params[name], vary=True)
+                    component = replace(component, parameters=params)
+                temporary.append(component)
+            region_reprs.append((region, tuple(temporary)))
+        results = optimize(
+            build_contexts(region_reprs), require_success=True, **self._params.optimization_kwargs
+        )
+        estimated = {
+            (result.component_id, name): value
+            for result in results
+            for name, value in result.parameters.items()
+        }
+        if (
+            peak_id,
+            self._query.get_component_dto(peak_id).model.reference_position_parameter,
+        ) not in estimated:
+            raise ValueError("Reference estimation did not produce a position")
+        return self._charge_correction.preview(
+            peak_id,
+            target,
+            spectrum_ids,
+            confirm_unknown_scale=confirm_unknown_scale,
+            fix_reference=fix_reference,
+            estimated_values=estimated,
+        )
+
+    def apply_estimated_charge_correction(
+        self,
+        peak_id: str,
+        target: float,
+        spectrum_ids: Sequence[str],
+        *,
+        confirm_unknown_scale: bool = False,
+        fix_reference: bool = True,
+        fit_group: bool = False,
+    ) -> None:
+        """Estimate and apply the correction, optionally followed by a group fit."""
+        preview = self.estimate_charge_correction(
+            peak_id,
+            target,
+            spectrum_ids,
+            confirm_unknown_scale=confirm_unknown_scale,
+            fix_reference=fix_reference,
+        )
+        self.execute(preview.change)
+        if fit_group:
+            self.optimize_regions(spectrum_ids=spectrum_ids)
 
     def execute_optional(self, change: BaseChange | None) -> None:
         """Execute ``change`` when it is not ``None``; otherwise no-op."""

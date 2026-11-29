@@ -105,6 +105,7 @@ class ChargeCorrectionUseCases:
         *,
         confirm_unknown_scale: bool = False,
         fix_reference: bool = True,
+        estimated_values: dict[tuple[str, str], float] | None = None,
     ) -> ChargeCorrectionPreview:
         """Prepare a correction relative to a peak on the current working axis."""
         collection = self._ctx.query.collection
@@ -117,7 +118,8 @@ class ChargeCorrectionUseCases:
         if name is None:
             raise ValueError(f"Peak {peak_id} has no reference position")
         parameter = peak.get_param(name)
-        if not math.isfinite(target) or not math.isfinite(parameter.value):
+        current_position = (estimated_values or {}).get((peak_id, name), parameter.value)
+        if not math.isfinite(target) or not math.isfinite(current_position):
             raise ValueError("Reference position and target must be finite")
         ids = tuple(dict.fromkeys(spectrum_ids))
         if spectrum.id_ not in ids:
@@ -128,7 +130,7 @@ class ChargeCorrectionUseCases:
             raise ValueError("Binding and kinetic energy scales cannot be mixed")
         if any(s.energy_scale is None for s in spectra) and not confirm_unknown_scale:
             raise ValueError("Confirm the common energy scale for spectra with unknown scale")
-        delta = target - parameter.value
+        delta = target - current_position
         if not math.isfinite(delta):
             raise ValueError("Correction delta must be finite")
         shifts = {s.id_: delta for s in spectra}
@@ -139,13 +141,16 @@ class ChargeCorrectionUseCases:
         if not all(math.isfinite(s.correction) for s in states):
             raise ValueError("Accumulated correction must be finite")
         change = self._prepare(
-            shifts, states, peak_id if fix_reference and not parameter.expr else None
+            shifts,
+            states,
+            peak_id if fix_reference and not parameter.expr else None,
+            estimated_values=estimated_values,
         )
         return ChargeCorrectionPreview(
             spectrum.id_,
             peak_id,
             name,
-            parameter.value,
+            current_position,
             target,
             delta,
             tuple((s.id_, s.charge_correction, s.charge_correction + delta) for s in spectra),
@@ -166,6 +171,8 @@ class ChargeCorrectionUseCases:
         shifts: dict[str, float],
         spectra: tuple[ChargeSpectrumState, ...],
         fixed_peak_id: str | None,
+        *,
+        estimated_values: dict[tuple[str, str], float] | None = None,
     ) -> ApplyChargeCorrection:
         collection = self._ctx.query.collection
         components = [
@@ -181,19 +188,22 @@ class ChargeCorrectionUseCases:
             for name, param in component.parameters.items():
                 key = (component.id_, name)
                 moved = shift is not None and name in component.model.absolute_energy_parameters
-                value = param.value + shift if moved else param.value
+                fitted_value = (estimated_values or {}).get(key, param.value)
+                value = fitted_value + shift if moved else fitted_value
                 lower = param.lower + shift if moved and math.isfinite(param.lower) else param.lower
                 upper = param.upper + shift if moved and math.isfinite(param.upper) else param.upper
                 proposed[key] = (value, lower, upper, param.expr)
-                if shift is not None:
+                if shift is not None or key in (estimated_values or {}):
                     affected.add(key)
                 fix = (
                     component.id_ == fixed_peak_id
                     and name == component.model.reference_position_parameter
                 )
-                if moved or fix:
+                if moved or fix or key in (estimated_values or {}):
                     if not math.isfinite(value) or math.isnan(lower) or math.isnan(upper):
                         raise ValueError(f"Invalid shifted parameter {component.id_}.{name}")
+                    if not lower <= value <= upper:
+                        raise ValueError(f"Parameter outside bounds: {component.id_}.{name}")
                     updates.append(
                         ChargeParameterState(
                             component.id_,

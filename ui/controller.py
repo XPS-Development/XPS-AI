@@ -256,6 +256,45 @@ class ControllerWrapper(QObject):
         """Reset correction on the selected spectra and emit refresh signals."""
         self._mutate(self._orchestrator.reset_charge_correction, spectrum_ids)
 
+    def estimate_charge_correction(
+        self,
+        peak_id: str,
+        target: float,
+        spectrum_ids: Sequence[str],
+        *,
+        confirm_unknown_scale: bool = False,
+        fix_reference: bool = True,
+    ) -> ChargeCorrectionPreview:
+        """Estimate a free reference position without modifying the document."""
+        return self._orchestrator.estimate_charge_correction(
+            peak_id,
+            target,
+            spectrum_ids,
+            confirm_unknown_scale=confirm_unknown_scale,
+            fix_reference=fix_reference,
+        )
+
+    def apply_estimated_charge_correction(
+        self,
+        peak_id: str,
+        target: float,
+        spectrum_ids: Sequence[str],
+        *,
+        confirm_unknown_scale: bool = False,
+        fix_reference: bool = True,
+        fit_group: bool = False,
+    ) -> None:
+        """Estimate and apply a correction, optionally fitting the selected group."""
+        self._mutate(
+            self._orchestrator.apply_estimated_charge_correction,
+            peak_id,
+            target,
+            spectrum_ids,
+            confirm_unknown_scale=confirm_unknown_scale,
+            fix_reference=fix_reference,
+            fit_group=fit_group,
+        )
+
     def preview_fit_scope(
         self,
         *,
