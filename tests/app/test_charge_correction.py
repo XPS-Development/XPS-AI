@@ -259,3 +259,77 @@ def test_csv_evaluation_uses_region_indices_when_windows_repeat(simple_collectio
     assert rows[100]["peak_sum"] != "nan"
     assert rows[179]["peak_sum"] != "nan"
     assert rows[180]["peak_sum"] == "nan"
+
+
+def test_copy_with_link_uses_working_coordinates(simple_collection):
+    from app.orchestration import AppOrchestrator
+    from app.parameters import AppParameters
+
+    source = simple_collection.get_typed("s1", Spectrum)
+    simple_collection.add(Spectrum(source.x.copy(), source.y.copy(), id_="s2"))
+    app = AppOrchestrator(simple_collection, AppParameters())
+    app.apply_charge_correction("p1", -1, ["s1"], confirm_unknown_scale=True)
+    assert app.copy_decomposition("s1", ["s2"], {("p1", "cen"): True}) == ["s2"]
+    region_id = app.query.get_regions_ids("s2")[0]
+    peak_id = app.query.get_peaks_ids(region_id)[0]
+    copied = app.query.get_component_dto(peak_id)
+    assert copied.parameters["cen"].value == -1
+    assert copied.parameters["cen"].expr is not None
+    source_bounds = app.query.get_region_slice("r1", mode="value")
+    target_bounds = app.query.get_region_slice(region_id, mode="value")
+    assert target_bounds == pytest.approx(source_bounds, abs=0.11)
+    with pytest.raises(ValueError, match="Conflicting expression"):
+        app.reset_charge_correction(["s1"])
+
+
+def test_correction_marks_postprocessing_stale_and_refreshes_matching_input(simple_collection):
+    from dataclasses import replace
+
+    from app.orchestration import AppOrchestrator
+    from app.parameters import AppParameters
+    from app.post_processing import build_matching_input
+    from core.post_processing import MatchingSeries, PeakDescriptor, SeriesStep, match_series
+    from core.post_processing.fingerprint import input_fingerprint
+    from core.post_processing.state import PostProcessingSeries
+
+    series = PostProcessingSeries("pp", "Series", ("s1",))
+    matching = MatchingSeries(
+        "pp", (SeriesStep("s1", (PeakDescriptor("p1", "r1", "pseudo-voigt", 0, 1, 1, 1, 0),)),)
+    )
+    series = replace(
+        series,
+        result=match_series(matching),
+        input_fingerprint=input_fingerprint(simple_collection, series),
+    )
+    simple_collection.post_processing[series.id_] = series
+    app = AppOrchestrator(simple_collection, AppParameters())
+    assert not app.query.get_post_processing_series("pp").stale
+    app.apply_charge_correction("p1", -1, ["s1"], confirm_unknown_scale=True)
+    assert app.query.get_post_processing_series("pp").stale
+    current = build_matching_input(app.query, series)
+    assert current.steps[0].peaks[0].position == -1
+    assert current.steps[0].peaks[0].component_id == "p1"
+    table = app.query.get_post_processing_table("pp")
+    position_index = next(i for i, column in enumerate(table.columns) if column.id_ == "position")
+    assert table.rows[0].cells[position_index].value == -1
+    assert simple_collection.post_processing["pp"].result.series.steps[0].peaks[0].position == 0
+    app.undo()
+    assert not app.query.get_post_processing_series("pp").stale
+
+
+def test_transitive_constraint_outside_selection_blocks_transfer(simple_collection):
+    _second_spectrum(simple_collection)
+    source = simple_collection.get_typed("s1", Spectrum)
+    simple_collection.add(Spectrum(source.x.copy(), source.y.copy(), id_="s3"))
+    simple_collection.add(Region(slice(20, 180), parent_id="s3", id_="r3"))
+    third = Peak(model=PseudoVoigtPeakModel(), region_id="r3", component_id="p3", cen=3)
+    third.set_param("cen", expr="p2 + 1")
+    simple_collection.add(third)
+    simple_collection.get_typed("p2", Peak).set_param("cen", expr="p1 + 2")
+    service = ChargeCorrectionUseCases(CoreContext.from_collection(simple_collection))
+    with pytest.raises(ValueError, match="p3"):
+        service.preview("p1", -1, ["s1", "s2"], confirm_unknown_scale=True)
+    assert all(
+        simple_collection.get_typed(sid, Spectrum).charge_correction == 0
+        for sid in ("s1", "s2", "s3")
+    )

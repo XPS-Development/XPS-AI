@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from core.dto import PostProcessingSeriesDTO
@@ -58,6 +58,40 @@ def project_series(query: QueryService, series: PostProcessingSeries) -> PostPro
             if anchor not in anchors:
                 conflicts.append(f"missing_track_anchor:{anchor}")
     return PostProcessingSeriesDTO(series, stale, unavailable, tuple(conflicts))
+
+
+def live_position_projection(
+    query: QueryService, series: PostProcessingSeries
+) -> PostProcessingSeries:
+    """Display current positions on retained tracks while their matching result is stale.
+
+    The persisted snapshot and its stale flag are unchanged. Missing peaks retain
+    their saved value until the user recomputes the matching result.
+    """
+    if series.result is None:
+        return series
+    current = build_matching_input(query, series)
+    positions = {
+        (step.spectrum_id, peak.component_id): peak.position
+        for step in current.steps
+        for peak in step.peaks
+    }
+    old_result = series.result
+    steps = tuple(
+        replace(
+            step,
+            peaks=tuple(
+                replace(
+                    peak,
+                    position=positions.get((step.spectrum_id, peak.component_id), peak.position),
+                )
+                for peak in step.peaks
+            ),
+        )
+        for step in old_result.series.steps
+    )
+    result = replace(old_result, series=replace(old_result.series, steps=steps))
+    return replace(series, result=result)
 
 
 @dataclass(frozen=True)

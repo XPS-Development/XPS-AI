@@ -19,7 +19,12 @@ from core.post_processing.labels import trend_label
 from core.post_processing.tables import TableView, build_table, build_trend_tables
 
 from .dto_service import DTOService
-from .post_processing import METRIC_OPERATIONS, MetricOperationOption, project_series
+from .post_processing import (
+    METRIC_OPERATIONS,
+    MetricOperationOption,
+    live_position_projection,
+    project_series,
+)
 
 if TYPE_CHECKING:
     from core.dto import (
@@ -81,7 +86,7 @@ class QueryService:
         self, series_id: str, track_id: str
     ) -> tuple[AnalysisTable, AnalysisTable]:
         """Return selected-trend components and its numerical preview."""
-        series = self._ctx.post_processing[series_id]
+        series = live_position_projection(self, self._ctx.post_processing[series_id])
         names = {
             sid: getattr(self.get_metadata(sid), "name", None) or sid for sid in series.spectrum_ids
         }
@@ -186,14 +191,15 @@ class QueryService:
             for point in row.points
             if (sid := point.spectrum_id)
         }
-        projection = build_analysis(state, saved, names, set(self.get_all_spectra_ids()))
+        live_saved = {sid: live_position_projection(self, series) for sid, series in saved.items()}
+        projection = build_analysis(state, live_saved, names, set(self.get_all_spectra_ids()))
         return AnalyticalTableDTO(state, projection, stale, tuple(conflicts), warnings)
 
     def get_post_processing_table(
         self, series_id: str, view: TableView = "components"
     ) -> AnalysisTable:
         """Return shared full precision values for a table, trends or export."""
-        series = self._ctx.post_processing[series_id]
+        series = live_position_projection(self, self._ctx.post_processing[series_id])
         snapshot_ids = (
             ()
             if series.result is None
