@@ -406,3 +406,30 @@ def test_split_corrected_region_preserves_reference_constraints_and_undo(simple_
     app.undo()
     assert peak.parent_id == "r1"
     assert not peak.get_param("cen").vary
+
+
+def test_fit_with_free_reference_changes_position_without_changing_correction(simple_collection):
+    from app.orchestration import AppOrchestrator
+    from app.parameters import AppParameters
+
+    app = AppOrchestrator(simple_collection, AppParameters())
+    app.apply_charge_correction("p1", -1, ["s1"], confirm_unknown_scale=True, fix_reference=False)
+    peak = simple_collection.get_typed("p1", Peak)
+    peak.set_param("cen", value=-0.6)
+    app.optimize_regions(spectrum_ids=["s1"])
+    assert peak.get_param("cen").value == pytest.approx(-1, abs=0.1)
+    assert peak.get_param("cen").vary
+    assert simple_collection.get_typed("s1", Spectrum).charge_correction == -1
+
+
+def test_scaled_constraint_rejects_even_equal_shifts(simple_collection):
+    _second_spectrum(simple_collection)
+    first = simple_collection.get_typed("p1", Peak)
+    second = simple_collection.get_typed("p2", Peak)
+    first.set_param("cen", value=1)
+    second.set_param("cen", value=2, expr="p1 * 2")
+    service = ChargeCorrectionUseCases(CoreContext.from_collection(simple_collection))
+    with pytest.raises(ValueError, match="Conflicting expression"):
+        service.preview("p1", 0, ["s1", "s2"], confirm_unknown_scale=True)
+    assert first.get_param("cen").value == 1
+    assert second.get_param("cen").value == 2
