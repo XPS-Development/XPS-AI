@@ -125,7 +125,12 @@ def _serialize_spectrum_csv(
     peak_full = [np.full(spectrum.x.shape, np.nan, dtype=float) for _ in range(max_peak_count)]
 
     for region in evaluated.regions:
-        index_map = _map_region_points_to_spectrum_indices(spectrum.x, region.x)
+        if region.start_index is not None and region.stop_index is not None:
+            index_map = np.arange(region.start_index, region.stop_index)
+            if len(index_map) != len(region.x):
+                raise ValueError("region index slice does not match its data")
+        else:
+            index_map = _map_region_points_to_spectrum_indices(spectrum.x, region.x)
         region_peak_sum = np.zeros(region.x.shape, dtype=float)
 
         for peak_index, peak in enumerate(region.peaks):

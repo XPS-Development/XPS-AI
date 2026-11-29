@@ -4,6 +4,7 @@ from typing import cast
 
 from core.dto import ComponentDTO, ParameterDTO, RegionDTO, SpectrumDTO
 from core.math_models import BaseBackgroundModel
+from core.objects import Region, Spectrum
 from core.services import CoreContext
 
 
@@ -100,6 +101,10 @@ class DTOService:
         x.flags.writeable = False
         y.flags.writeable = False
         parent_id = self.query_srv.get_parent(region_id)
+        assert parent_id is not None
+        start, stop = self.query_srv.collection.get_typed(region_id, Region).slice_.indices(
+            len(self.query_srv.collection.get_typed(parent_id, Spectrum).x)
+        )[:2]
 
         return RegionDTO(
             id_=region_id,
@@ -107,6 +112,8 @@ class DTOService:
             normalized=normalized,
             x=x,
             y=y,
+            start_index=start,
+            stop_index=stop,
         )
 
     def get_region_repr(

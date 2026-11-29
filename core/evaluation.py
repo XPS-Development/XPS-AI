@@ -353,6 +353,8 @@ def region_bundle(
         normalized=region.normalized,
         x=x,
         y=y,
+        start_index=region.start_index,
+        stop_index=region.stop_index,
         peaks=tuple(peak_results),
         background=background_result,
         model=model,

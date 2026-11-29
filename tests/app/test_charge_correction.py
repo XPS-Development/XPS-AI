@@ -237,3 +237,25 @@ def test_link_after_different_corrections_stays_on_working_scale(simple_collecti
     assert second.get_param("cen").value == pytest.approx(first.get_param("cen").value + 2)
     assert simple_collection.get_typed("s1", Spectrum).charge_correction == pytest.approx(-1)
     assert simple_collection.get_typed("s2", Spectrum).charge_correction == pytest.approx(-0.3)
+
+
+def test_csv_evaluation_uses_region_indices_when_windows_repeat(simple_collection, tmp_path):
+    from app.orchestration import AppOrchestrator
+    from app.parameters import AppParameters
+
+    spectrum = simple_collection.get_typed("s1", Spectrum)
+    spectrum.x = np.tile(np.linspace(0, 1, 100), 2)
+    region = simple_collection.get_typed("r1", Region)
+    region.slice_ = slice(100, 180)
+    app = AppOrchestrator(simple_collection, AppParameters())
+    app.apply_charge_correction("p1", -1, ["s1"], confirm_unknown_scale=True)
+    path = tmp_path / "evaluated.csv"
+    app.export_spectrum("s1", path, include_evaluated_components=True)
+    import csv
+
+    with path.open(newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    assert rows[0]["peak_sum"] == "nan"
+    assert rows[100]["peak_sum"] != "nan"
+    assert rows[179]["peak_sum"] != "nan"
+    assert rows[180]["peak_sum"] == "nan"
