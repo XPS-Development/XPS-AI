@@ -1,5 +1,7 @@
 import inspect
 
+import pytest
+
 from core.math_models.base_models import (
     BaseBackgroundModel,
     BasePeakModel,
@@ -47,3 +49,24 @@ def test_linear_background_has_mixed_vary_shirley_all_fixed():
     """Linear keeps a varying parameter; Shirley endpoints are fixed (static Shirley)."""
     assert any(s.vary for s in LinearBackgroundModel.parameter_schema)
     assert all(not s.vary for s in ShirleyBackgroundModel.parameter_schema)
+
+
+def test_energy_parameter_contract_rejects_invalid_models():
+    from core.math_models import ModelRegistry, ParameterSpec
+
+    class UnknownEnergy:
+        name = "invalid-energy"
+        parameter_schema = (ParameterSpec("position", 0),)
+        absolute_energy_parameters = ("missing",)
+        reference_position_parameter = None
+
+    class InvalidReference:
+        name = "invalid-reference"
+        parameter_schema = (ParameterSpec("position", 0),)
+        absolute_energy_parameters = ()
+        reference_position_parameter = "position"
+
+    with pytest.raises(ValueError, match="Unknown absolute energy"):
+        ModelRegistry.register(UnknownEnergy)
+    with pytest.raises(ValueError, match="Reference position"):
+        ModelRegistry.register(InvalidReference)

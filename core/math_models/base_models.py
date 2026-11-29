@@ -32,6 +32,8 @@ class ParametricModelLike(Protocol[T]):
 
     name: ClassVar[str]
     parameter_schema: ClassVar[tuple[ParameterSpec, ...]]
+    absolute_energy_parameters: ClassVar[tuple[str, ...]]
+    reference_position_parameter: ClassVar[str | None]
     independent_vars: ClassVar[tuple[str, ...]]
     normalization_target_parameters: ClassVar[tuple[str, ...]]
     use_offset: ClassVar[bool]
@@ -79,6 +81,8 @@ class ParametricModel(ParameterNormalizationPolicy, ABC):
 
     name: ClassVar[str]
     parameter_schema: ClassVar[tuple[ParameterSpec, ...]]
+    absolute_energy_parameters: ClassVar[tuple[str, ...]]
+    reference_position_parameter: ClassVar[str | None]
     independent_vars: ClassVar[tuple[str, ...]] = ("x", "y")
 
     @staticmethod

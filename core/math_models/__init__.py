@@ -32,6 +32,14 @@ class ModelRegistry:
     def register(cls, model_cls: type[Any]) -> None:
         """Register a model class by instantiating it under ``model_cls.name``."""
         instance = cast(ParametricModelLike, model_cls())
+        names = {parameter.name for parameter in instance.parameter_schema}
+        energies = set(instance.absolute_energy_parameters)
+        if not energies <= names:
+            raise ValueError(f"Unknown absolute energy parameters for {instance.name}")
+        if instance.reference_position_parameter is not None and (
+            instance.reference_position_parameter not in energies
+        ):
+            raise ValueError(f"Reference position is not an absolute energy for {instance.name}")
         cls._registry[instance.name] = instance
 
     @classmethod
