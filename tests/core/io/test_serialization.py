@@ -669,3 +669,14 @@ def test_malformed_explicit_axis_is_rejected(axis):
     data["objects"][0]["x"] = axis
     with pytest.raises(ValueError, match="Invalid explicit"):
         deserialize(data, mode="new")
+
+
+def test_tiny_nonuniform_axis_roundtrips_exactly(simple_collection):
+    spectrum = next(o for o in simple_collection.objects_index.values() if isinstance(o, Spectrum))
+    spectrum.x = np.linspace(0, 1, len(spectrum.y))
+    spectrum.x[3] += 1e-10
+    data = serialize(simple_collection)
+    restored = _collection_from_new_result(deserialize(data, mode="new")).get_typed(
+        spectrum.id_, Spectrum
+    )
+    np.testing.assert_array_equal(restored.x, spectrum.x)

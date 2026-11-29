@@ -57,9 +57,14 @@ class ChargeCorrectionDialog(QDialog):
         layout.addWidget(QLabel("Spectra to correct (reference spectrum is required):", self))
         self.targets = QListWidget(self)
         for spectrum in self._spectra:
+            previous = (
+                f"; target {spectrum.target:.4f} eV, reference {spectrum.reference_peak_id}"
+                if spectrum.target is not None
+                else ""
+            )
             item = QListWidgetItem(
                 f"{spectrum.name} [{spectrum.scale or 'unknown'}]  "
-                f"current {spectrum.correction:+.4f} eV",
+                f"current {spectrum.correction:+.4f} eV{previous}",
                 self.targets,
             )
             item.setData(Qt.ItemDataRole.UserRole, spectrum.id_)
@@ -112,7 +117,14 @@ class ChargeCorrectionDialog(QDialog):
             return
         reference = self._references[index]
         spectrum = next(s for s in self._spectra if s.id_ == reference.spectrum_id)
-        self.current.setText(f"{reference.position:.4f} eV ({spectrum.scale or 'unknown scale'})")
+        residual = (
+            f"; residual {reference.position - spectrum.target:+.4f} eV"
+            if spectrum.target is not None and spectrum.reference_peak_id == reference.peak_id
+            else ""
+        )
+        self.current.setText(
+            f"{reference.position:.4f} eV ({spectrum.scale or 'unknown scale'}){residual}"
+        )
         self.fix_reference.setEnabled(not bool(reference.expr))
         self.estimate.setEnabled(not bool(reference.expr))
         if reference.expr:

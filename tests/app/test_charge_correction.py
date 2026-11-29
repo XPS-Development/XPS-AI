@@ -185,3 +185,20 @@ def test_custom_model_energy_contract_controls_reference_and_transfer(simple_col
     executor.execute(service.reset(["s1"]))
     assert peak.get_param("position").value == 2
     assert peak.get_param("edge").value == 5
+
+
+def test_fit_and_csv_use_working_axis_after_correction(simple_collection, tmp_path):
+    from app.orchestration import AppOrchestrator
+    from app.parameters import AppParameters
+
+    app = AppOrchestrator(simple_collection, AppParameters())
+    app.apply_charge_correction("p1", -1, ["s1"], confirm_unknown_scale=True)
+    raw = simple_collection.get_typed("s1", Spectrum).x.copy()
+    app.optimize_regions(spectrum_ids=["s1"])
+    peak = simple_collection.get_typed("p1", Peak)
+    assert peak.get_param("cen").value == pytest.approx(-1)
+    assert simple_collection.get_typed("s1", Spectrum).charge_correction == -1
+    path = tmp_path / "spectrum.csv"
+    app.export_spectrum("s1", path)
+    exported = np.loadtxt(path, delimiter=",", skiprows=1)
+    np.testing.assert_allclose(exported[:, 0], raw - 1)

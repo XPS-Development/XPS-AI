@@ -93,8 +93,8 @@ def _serialize_spectrum(spectrum: Spectrum, metadata: Metadata | None = None) ->
     }
     # A document can contain several measured energy windows in one spectrum.
     # Keep every energy when the compact regular-grid representation is lossy.
-    compact_x = x_start + np.arange(x_num_points) * x_step
-    if not np.allclose(x, compact_x, rtol=0, atol=1e-9):
+    compact_x = np.linspace(x_start, x_start + x_step * (x_num_points - 1), x_num_points)
+    if not np.array_equal(x, compact_x):
         result["x"] = x.tolist()
 
     # Add metadata if available
