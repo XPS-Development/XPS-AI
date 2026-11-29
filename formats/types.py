@@ -1,6 +1,7 @@
 """Shared types for spectrum parsers."""
 
 from dataclasses import dataclass
+from typing import Literal
 
 import numpy as np
 from numpy.typing import NDArray
@@ -25,6 +26,7 @@ class ParsedSpectrum:
     x: NDArray[np.floating]
     y: NDArray[np.floating]
     metadata: SpectrumMetadata
+    energy_scale: Literal["BE", "KE"] | None = None
 
     def __post_init__(self) -> None:
         """Validate array shapes and ensure ``x`` is increasing."""

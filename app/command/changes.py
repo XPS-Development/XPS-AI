@@ -113,6 +113,7 @@ class CreateSpectrum:
     x: NDArray[np.floating]
     y: NDArray[np.floating]
     spectrum_id: str | None = None
+    energy_scale: Literal["BE", "KE"] | None = None
 
 
 @dataclass(frozen=True)

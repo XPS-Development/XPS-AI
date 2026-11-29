@@ -316,11 +316,16 @@ class SpectrumService(BaseCoreService):
         self._get_typed(spectrum_id, Spectrum).charge_correction = correction
 
     @staticmethod
-    def _create_spectrum_obj(x: NDArray, y: NDArray, spectrum_id: str | None = None) -> Spectrum:
+    def _create_spectrum_obj(
+        x: NDArray,
+        y: NDArray,
+        spectrum_id: str | None = None,
+        energy_scale: Literal["BE", "KE"] | None = None,
+    ) -> Spectrum:
         """Create a new spectrum object."""
         if spectrum_id is None:
-            return Spectrum(x=x, y=y)
-        return Spectrum(x=x, y=y, id_=spectrum_id)
+            return Spectrum(x=x, y=y, energy_scale=energy_scale)
+        return Spectrum(x=x, y=y, id_=spectrum_id, energy_scale=energy_scale)
 
     def create_spectrum(
         self,

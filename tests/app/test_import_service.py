@@ -4,6 +4,7 @@ from app.command.changes import CompositeChange, CreateSpectrum, SetMetadata
 from app.command.core import CommandExecutor, UndoRedoStack, create_default_registry
 from app.import_service import import_spectra
 from core.metadata import SpectrumMetadata
+from core.objects import Spectrum
 
 
 def test_import_spectra_returns_composite_change():
@@ -45,6 +46,23 @@ def test_import_spectra_execute_via_command_executor(empty_collection):
     assert isinstance(metadata, SpectrumMetadata)
     assert metadata.name == "Ag3d"
     assert "test_1_spec.txt" in metadata.file
+    assert empty_collection.get_typed(spectrum_ids[0], Spectrum).energy_scale == "BE"
+
+
+def test_import_preserves_selected_kinetic_scale(empty_collection):
+    """The imported scale follows the parser output and survives undo and redo."""
+    from core.services import CoreContext
+
+    ctx = CoreContext.from_collection(empty_collection)
+    executor = CommandExecutor(ctx, UndoRedoStack(), create_default_registry())
+    executor.execute(import_spectra("tests/data/test_1_spec.txt", use_binding_energy=False))
+    spectrum = next(
+        obj for obj in empty_collection.objects_index.values() if isinstance(obj, Spectrum)
+    )
+    assert spectrum.energy_scale == "KE"
+    executor.undo()
+    executor.redo()
+    assert empty_collection.get_typed(spectrum.id_, Spectrum).energy_scale == "KE"
 
 
 def test_import_spectra_undo_removes_spectra(empty_collection):

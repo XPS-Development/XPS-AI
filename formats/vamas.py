@@ -309,6 +309,7 @@ def _block_to_parsed_spectrum(
     return ParsedSpectrum(
         x=x,
         y=y,
+        energy_scale="BE" if use_binding_energy else "KE",
         metadata=SpectrumMetadata(
             name=block.name,
             group=block.sample or "",
