@@ -448,3 +448,86 @@ def shortest_unique_prefix(
         if len(matches) == 1:
             return prefix
     return component_id
+
+
+def validate_transferred_expressions(
+    parameters: Mapping[tuple[str, str], tuple[float, float, float, str | None]],
+    affected: Set[tuple[str, str]],
+) -> None:
+    """Validate all constraints connected to transferred parameters before mutation.
+
+    Values and bounds describe the proposed state on the working energy scale.
+    A linked parameter must already equal the expression evaluated on that state.
+    """
+    import math
+
+    from asteval import Interpreter
+
+    components: dict[str, set[str]] = {}
+    for component_id, name in parameters:
+        components.setdefault(component_id, set()).add(name)
+    parsed = {}
+    graph: dict[tuple[str, str], set[tuple[str, str]]] = {key: set() for key in parameters}
+    directed: dict[tuple[str, str], set[tuple[str, str]]] = {}
+    for key, (_, _, _, expr) in parameters.items():
+        if not expr:
+            continue
+        result = parse_parameter_expression(
+            expr,
+            owner_component_id=key[0],
+            parameter_name=key[1],
+            known_component_ids=components,
+            parameter_names_by_component=components,
+        )
+        parsed[key] = result
+        refs = {(ref.component_id, ref.parameter_name) for ref in result.references}
+        directed[key] = refs
+        for ref in refs:
+            graph[key].add(ref)
+            graph[ref].add(key)
+    closure = set(affected)
+    pending = list(affected)
+    while pending:
+        key = pending.pop()
+        for neighbor in graph.get(key, ()):
+            if neighbor not in closure:
+                closure.add(neighbor)
+                pending.append(neighbor)
+
+    visiting: set[tuple[str, str]] = set()
+    visited: set[tuple[str, str]] = set()
+
+    def visit(key: tuple[str, str]) -> None:
+        if key in visiting:
+            raise ValueError(f"Cyclic expression involving {key[0]}.{key[1]}")
+        if key in visited:
+            return
+        visiting.add(key)
+        for ref in directed.get(key, ()):
+            visit(ref)
+        visiting.remove(key)
+        visited.add(key)
+
+    symbols = {f"{cid}_{name}": value[0] for (cid, name), value in parameters.items()}
+    for key in closure:
+        result = parsed.get(key)
+        if result is None:
+            continue
+        expr = result.source
+        if result.issues:
+            details = "; ".join(issue.message for issue in result.issues)
+            raise ValueError(f"Invalid expression {key[0]}.{key[1]} = {expr}: {details}")
+        visit(key)
+        interpreter = Interpreter(usersyms=symbols, minimal=True)
+        evaluated = interpreter(result.lmfit_expr)
+        try:
+            number = float(evaluated)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError(f"Cannot evaluate {key[0]}.{key[1]} = {expr}") from exc
+        value, lower, upper, _ = parameters[key]
+        if interpreter.error or not math.isfinite(number):
+            raise ValueError(f"Cannot evaluate {key[0]}.{key[1]} = {expr}")
+        if not lower - 1e-9 <= number <= upper + 1e-9 or not math.isclose(
+            value, number, rel_tol=1e-9, abs_tol=1e-8
+        ):
+            raise ValueError(f"Conflicting expression {key[0]}.{key[1]} = {expr}")

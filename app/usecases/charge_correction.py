@@ -1,0 +1,148 @@
+"""Prepare charge correction as a validated, undoable document change."""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from app.command.changes import ApplyChargeCorrection, ChargeParameterState, ChargeSpectrumState
+from core.fitting.expressions import validate_transferred_expressions
+from core.objects import Component, Peak, Region, Spectrum
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from core.services import CoreContext
+
+
+@dataclass(frozen=True)
+class ChargeCorrectionPreview:
+    """Calculated residual shift and complete state ready for execution."""
+
+    reference_spectrum_id: str
+    reference_peak_id: str
+    position_parameter: str
+    current_position: float
+    target: float
+    delta: float
+    corrections: tuple[tuple[str, float, float], ...]
+    change: ApplyChargeCorrection
+
+
+class ChargeCorrectionUseCases:
+    """Calculate and validate corrections without changing the document."""
+
+    def __init__(self, ctx: CoreContext) -> None:
+        self._ctx = ctx
+
+    def preview(
+        self,
+        peak_id: str,
+        target: float,
+        spectrum_ids: Sequence[str],
+        *,
+        confirm_unknown_scale: bool = False,
+        fix_reference: bool = True,
+    ) -> ChargeCorrectionPreview:
+        """Prepare a correction relative to a peak on the current working axis."""
+        collection = self._ctx.query.collection
+        peak = collection.get_typed(peak_id, Peak)
+        assert peak.parent_id is not None
+        region = collection.get_typed(peak.parent_id, Region)
+        assert region.parent_id is not None
+        spectrum = collection.get_typed(region.parent_id, Spectrum)
+        name = peak.model.reference_position_parameter
+        if name is None:
+            raise ValueError(f"Peak {peak_id} has no reference position")
+        parameter = peak.get_param(name)
+        if not math.isfinite(target) or not math.isfinite(parameter.value):
+            raise ValueError("Reference position and target must be finite")
+        ids = tuple(dict.fromkeys(spectrum_ids))
+        if spectrum.id_ not in ids:
+            raise ValueError("The reference spectrum must be selected")
+        spectra = [collection.get_typed(sid, Spectrum) for sid in ids]
+        known_scales = {s.energy_scale for s in spectra if s.energy_scale is not None}
+        if len(known_scales) > 1:
+            raise ValueError("Binding and kinetic energy scales cannot be mixed")
+        if any(s.energy_scale is None for s in spectra) and not confirm_unknown_scale:
+            raise ValueError("Confirm the common energy scale for spectra with unknown scale")
+        delta = target - parameter.value
+        if not math.isfinite(delta):
+            raise ValueError("Correction delta must be finite")
+        shifts = {s.id_: delta for s in spectra}
+        states = tuple(
+            ChargeSpectrumState(s.id_, s.charge_correction + delta, spectrum.id_, peak_id, target)
+            for s in spectra
+        )
+        if not all(math.isfinite(s.correction) for s in states):
+            raise ValueError("Accumulated correction must be finite")
+        change = self._prepare(
+            shifts, states, peak_id if fix_reference and not parameter.expr else None
+        )
+        return ChargeCorrectionPreview(
+            spectrum.id_,
+            peak_id,
+            name,
+            parameter.value,
+            target,
+            delta,
+            tuple((s.id_, s.charge_correction, s.charge_correction + delta) for s in spectra),
+            change,
+        )
+
+    def reset(self, spectrum_ids: Sequence[str]) -> ApplyChargeCorrection:
+        """Prepare a reset that transfers current fit parameters to the raw axis."""
+        collection = self._ctx.query.collection
+        spectra = [collection.get_typed(sid, Spectrum) for sid in dict.fromkeys(spectrum_ids)]
+        if not spectra:
+            raise ValueError("Select at least one spectrum")
+        states = tuple(ChargeSpectrumState(s.id_, 0.0, None, None, None) for s in spectra)
+        return self._prepare({s.id_: -s.charge_correction for s in spectra}, states, None)
+
+    def _prepare(
+        self,
+        shifts: dict[str, float],
+        spectra: tuple[ChargeSpectrumState, ...],
+        fixed_peak_id: str | None,
+    ) -> ApplyChargeCorrection:
+        collection = self._ctx.query.collection
+        components = [
+            obj for obj in collection.objects_index.values() if isinstance(obj, Component)
+        ]
+        proposed: dict[tuple[str, str], tuple[float, float, float, str | None]] = {}
+        affected: set[tuple[str, str]] = set()
+        updates = []
+        for component in components:
+            assert component.parent_id is not None
+            region = collection.get_typed(component.parent_id, Region)
+            shift = shifts.get(region.parent_id)
+            for name, param in component.parameters.items():
+                key = (component.id_, name)
+                moved = shift is not None and name in component.model.absolute_energy_parameters
+                value = param.value + shift if moved else param.value
+                lower = param.lower + shift if moved and math.isfinite(param.lower) else param.lower
+                upper = param.upper + shift if moved and math.isfinite(param.upper) else param.upper
+                proposed[key] = (value, lower, upper, param.expr)
+                if shift is not None:
+                    affected.add(key)
+                fix = (
+                    component.id_ == fixed_peak_id
+                    and name == component.model.reference_position_parameter
+                )
+                if moved or fix:
+                    if not math.isfinite(value) or math.isnan(lower) or math.isnan(upper):
+                        raise ValueError(f"Invalid shifted parameter {component.id_}.{name}")
+                    updates.append(
+                        ChargeParameterState(
+                            component.id_,
+                            name,
+                            value,
+                            lower,
+                            upper,
+                            False if fix else param.vary,
+                            param.expr,
+                        )
+                    )
+        validate_transferred_expressions(proposed, affected)
+        return ApplyChargeCorrection(spectra, tuple(updates))

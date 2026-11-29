@@ -315,6 +315,21 @@ class SpectrumService(BaseCoreService):
             raise ValueError("Charge correction must be finite")
         self._get_typed(spectrum_id, Spectrum).charge_correction = correction
 
+    def set_correction_reference(
+        self,
+        spectrum_id: str,
+        reference_spectrum_id: str | None,
+        reference_peak_id: str | None,
+        target: float | None,
+    ) -> None:
+        """Set the stable reference identifiers and target for the last correction."""
+        if target is not None and not math.isfinite(target):
+            raise ValueError("Correction target must be finite")
+        spectrum = self._get_typed(spectrum_id, Spectrum)
+        spectrum.correction_reference_spectrum_id = reference_spectrum_id
+        spectrum.correction_reference_peak_id = reference_peak_id
+        spectrum.correction_target = target
+
     @staticmethod
     def _create_spectrum_obj(
         x: NDArray,
