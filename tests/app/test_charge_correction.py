@@ -202,3 +202,38 @@ def test_fit_and_csv_use_working_axis_after_correction(simple_collection, tmp_pa
     app.export_spectrum("s1", path)
     exported = np.loadtxt(path, delimiter=",", skiprows=1)
     np.testing.assert_allclose(exported[:, 0], raw - 1)
+
+
+def test_zero_shift_can_fix_and_release_reference(simple_collection):
+    ctx = CoreContext.from_collection(simple_collection)
+    service = ChargeCorrectionUseCases(ctx)
+    executor = CommandExecutor(ctx, UndoRedoStack(), create_default_registry())
+    param = simple_collection.get_typed("p1", Peak).get_param("cen")
+    executor.execute(service.preview("p1", 0, ["s1"], confirm_unknown_scale=True).change)
+    assert not param.vary
+    executor.execute(
+        service.preview("p1", 0, ["s1"], confirm_unknown_scale=True, fix_reference=False).change
+    )
+    assert param.vary
+    executor.undo()
+    assert not param.vary
+    executor.undo()
+    assert param.vary
+
+
+def test_link_after_different_corrections_stays_on_working_scale(simple_collection):
+    from app.orchestration import AppOrchestrator
+    from app.parameters import AppParameters
+
+    _second_spectrum(simple_collection)
+    second = simple_collection.get_typed("p2", Peak)
+    second.set_param("cen", value=1.3)
+    app = AppOrchestrator(simple_collection, AppParameters())
+    app.apply_charge_correction("p1", -1, ["s1"], confirm_unknown_scale=True)
+    app.apply_charge_correction("p2", 1, ["s2"], confirm_unknown_scale=True, fix_reference=False)
+    second.set_param("cen", expr="p1 + 2")
+    app.optimize_regions(spectrum_ids=["s1", "s2"])
+    first = simple_collection.get_typed("p1", Peak)
+    assert second.get_param("cen").value == pytest.approx(first.get_param("cen").value + 2)
+    assert simple_collection.get_typed("s1", Spectrum).charge_correction == pytest.approx(-1)
+    assert simple_collection.get_typed("s2", Spectrum).charge_correction == pytest.approx(-0.3)

@@ -143,7 +143,8 @@ class ChargeCorrectionUseCases:
         change = self._prepare(
             shifts,
             states,
-            peak_id if fix_reference and not parameter.expr else None,
+            peak_id if not parameter.expr else None,
+            reference_vary=not fix_reference,
             estimated_values=estimated_values,
         )
         return ChargeCorrectionPreview(
@@ -172,6 +173,7 @@ class ChargeCorrectionUseCases:
         spectra: tuple[ChargeSpectrumState, ...],
         fixed_peak_id: str | None,
         *,
+        reference_vary: bool | None = None,
         estimated_values: dict[tuple[str, str], float] | None = None,
     ) -> ApplyChargeCorrection:
         collection = self._ctx.query.collection
@@ -211,7 +213,7 @@ class ChargeCorrectionUseCases:
                             value,
                             lower,
                             upper,
-                            False if fix else param.vary,
+                            reference_vary if fix and reference_vary is not None else param.vary,
                             param.expr,
                         )
                     )
