@@ -19,6 +19,11 @@ if TYPE_CHECKING:
     from app.command.commands import Command
     from app.query_service import QueryService
     from app.usecases.analysis import FitScopePreview
+    from app.usecases.charge_correction import (
+        ChargeCorrectionPreview,
+        ChargeReferenceOption,
+        ChargeSpectrumOption,
+    )
     from core.metadata import Metadata
 
 _T = TypeVar("_T")
@@ -203,6 +208,53 @@ class ControllerWrapper(QObject):
     def run_segmenter(self, spectrum_ids: Sequence[str]) -> None:
         """Run the segmenter pipeline and emit signals."""
         self._mutate(self._orchestrator.run_segmenter, spectrum_ids)
+
+    def charge_correction_options(
+        self,
+    ) -> tuple[tuple[ChargeSpectrumOption, ...], tuple[ChargeReferenceOption, ...]]:
+        """Return spectrum and reference options for charge correction."""
+        return self._orchestrator.charge_correction_options()
+
+    def preview_charge_correction(
+        self,
+        peak_id: str,
+        target: float,
+        spectrum_ids: Sequence[str],
+        *,
+        confirm_unknown_scale: bool = False,
+        fix_reference: bool = True,
+    ) -> ChargeCorrectionPreview:
+        """Calculate a charge correction without changing the document."""
+        return self._orchestrator.preview_charge_correction(
+            peak_id,
+            target,
+            spectrum_ids,
+            confirm_unknown_scale=confirm_unknown_scale,
+            fix_reference=fix_reference,
+        )
+
+    def apply_charge_correction(
+        self,
+        peak_id: str,
+        target: float,
+        spectrum_ids: Sequence[str],
+        *,
+        confirm_unknown_scale: bool = False,
+        fix_reference: bool = True,
+    ) -> None:
+        """Apply the requested charge correction and emit command refresh signals."""
+        self._mutate(
+            self._orchestrator.apply_charge_correction,
+            peak_id,
+            target,
+            spectrum_ids,
+            confirm_unknown_scale=confirm_unknown_scale,
+            fix_reference=fix_reference,
+        )
+
+    def reset_charge_correction(self, spectrum_ids: Sequence[str]) -> None:
+        """Reset correction on the selected spectra and emit refresh signals."""
+        self._mutate(self._orchestrator.reset_charge_correction, spectrum_ids)
 
     def preview_fit_scope(
         self,

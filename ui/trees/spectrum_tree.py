@@ -4,9 +4,10 @@ from dataclasses import dataclass, field
 from typing import Any, Optional
 
 from PySide6.QtCore import QAbstractItemModel, QModelIndex, QPersistentModelIndex, QPoint, Qt
-from PySide6.QtWidgets import QApplication, QInputDialog, QMenu, QTreeView, QWidget
+from PySide6.QtWidgets import QApplication, QInputDialog, QMenu, QMessageBox, QTreeView, QWidget
 
 from ..controller import ControllerWrapper
+from ..dialogs.charge_correction_dialog import ChargeCorrectionDialog
 from ..dialogs.export_options_dialog import export_peaks, export_spectra
 from .grouping import (
     ID_DISPLAY_CHARS,
@@ -505,6 +506,16 @@ class SpectrumTreeWidget(EditorTreeView):
             delete_action = menu.addAction("Delete spectrum")
             delete_action.triggered.connect(lambda: self._handle_delete(item))
             if item.spectrum_id is not None:
+                spectrum_id = item.spectrum_id
+                charge_action = menu.addAction("Charge correction…")
+                charge_action.setEnabled(
+                    bool(self._controller.query.get_regions_ids(item.spectrum_id))
+                )
+                charge_action.triggered.connect(
+                    lambda: ChargeCorrectionDialog(self._controller, spectrum_id, self).exec()
+                )
+                reset_action = menu.addAction("Reset charge correction for selected spectra")
+                reset_action.triggered.connect(lambda: self._reset_charge_correction(spectrum_id))
                 copy_id_action = menu.addAction("Copy spectrum ID")
                 copy_id_action.triggered.connect(lambda: self._handle_copy_id(item))
                 export_menu = menu.addMenu("Export...")
@@ -554,6 +565,15 @@ class SpectrumTreeWidget(EditorTreeView):
             return
 
         menu.popup(self.viewport().mapToGlobal(pos))
+
+    def _reset_charge_correction(self, spectrum_id: str) -> None:
+        ids = self.get_selected_spectrum_ids()
+        if spectrum_id not in ids:
+            ids = [spectrum_id]
+        try:
+            self._controller.reset_charge_correction(ids)
+        except (ValueError, KeyError) as exc:
+            QMessageBox.warning(self, "Charge correction", str(exc))
 
     def _handle_rename(self, item: SpectrumTreeItem) -> None:
         """

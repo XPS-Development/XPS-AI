@@ -54,7 +54,12 @@ from .usecases import (
 )
 from .usecases.analysis import FitScopePreview
 from .usecases.analytical_tables import AnalyticalTableUseCases
-from .usecases.charge_correction import ChargeCorrectionPreview, ChargeCorrectionUseCases
+from .usecases.charge_correction import (
+    ChargeCorrectionPreview,
+    ChargeCorrectionUseCases,
+    ChargeReferenceOption,
+    ChargeSpectrumOption,
+)
 
 
 class AppOrchestrator:
@@ -240,6 +245,12 @@ class AppOrchestrator:
             confirm_unknown_scale=confirm_unknown_scale,
             fix_reference=fix_reference,
         )
+
+    def charge_correction_options(
+        self,
+    ) -> tuple[tuple[ChargeSpectrumOption, ...], tuple[ChargeReferenceOption, ...]]:
+        """Return spectra and reference peaks available to the correction dialog."""
+        return self._charge_correction.options()
 
     def apply_charge_correction(
         self,

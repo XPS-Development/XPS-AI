@@ -13,6 +13,7 @@ def mock_controller() -> MagicMock:
     """Minimal controller stub for :meth:`PropertiesModel.refresh`."""
     c = MagicMock()
     c.selected_spectrum_id = None
+    c.charge_correction_options.return_value = ((), ())
     params = MagicMock()
     params.region_slice_display_mode = "index"
     params.show_id_in_properties_tree = True

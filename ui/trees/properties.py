@@ -65,6 +65,7 @@ class ItemKind(Enum):
     """Kind of node in the properties tree."""
 
     ROOT = "root"
+    SPECTRUM_INFO = "spectrum_info"
     REGION = "region"
     REGION_SLICE = "region_slice"
     COMPONENT = "component"
@@ -336,6 +337,8 @@ class PropertiesModel(QAbstractItemModel):
                 return item.name
             if item.kind == ItemKind.ACTION_ROW:
                 return None
+            if item.kind == ItemKind.SPECTRUM_INFO and col == 1:
+                return _format_value(item.value)
             if item.kind == ItemKind.PARAMETER_ROW and col == 1:
                 return _format_value(item.value)
             if item.kind == ItemKind.PARAMETER_FIELD and col == 1:
@@ -808,6 +811,17 @@ class PropertiesModel(QAbstractItemModel):
             return
 
         query = self._controller.query
+        spectra, _ = self._controller.charge_correction_options()
+        correction = next((s for s in spectra if s.id_ == spectrum_id), None)
+        if correction is not None:
+            self._root_item.append_child(
+                PropertyItem(
+                    name="Charge correction (eV)",
+                    value=correction.correction,
+                    parent=self._root_item,
+                    kind=ItemKind.SPECTRUM_INFO,
+                )
+            )
         params = self._controller.get_app_parameters()
         slice_mode = params.region_slice_display_mode
 

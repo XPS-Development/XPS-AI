@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from app.command.changes import ApplyChargeCorrection, ChargeParameterState, ChargeSpectrumState
 from core.fitting.expressions import validate_transferred_expressions
@@ -30,11 +30,72 @@ class ChargeCorrectionPreview:
     change: ApplyChargeCorrection
 
 
+@dataclass(frozen=True)
+class ChargeSpectrumOption:
+    """Spectrum details needed to select and inspect correction targets."""
+
+    id_: str
+    name: str
+    scale: Literal["BE", "KE"] | None
+    correction: float
+    target: float | None
+    reference_peak_id: str | None
+
+
+@dataclass(frozen=True)
+class ChargeReferenceOption:
+    """A peak whose model exposes a reference position."""
+
+    peak_id: str
+    spectrum_id: str
+    region_id: str
+    name: str
+    position: float
+    expr: str | None
+    vary: bool
+
+
 class ChargeCorrectionUseCases:
     """Calculate and validate corrections without changing the document."""
 
     def __init__(self, ctx: CoreContext) -> None:
         self._ctx = ctx
+
+    def options(self) -> tuple[tuple[ChargeSpectrumOption, ...], tuple[ChargeReferenceOption, ...]]:
+        """Project selectable spectra and reference peaks without exposing domain objects."""
+        collection = self._ctx.query.collection
+        spectra = []
+        references = []
+        for obj in collection.objects_index.values():
+            if isinstance(obj, Spectrum):
+                metadata = self._ctx.metadata.get_metadata(obj.id_)
+                spectra.append(
+                    ChargeSpectrumOption(
+                        obj.id_,
+                        getattr(metadata, "name", None) or obj.id_,
+                        obj.energy_scale,
+                        obj.charge_correction,
+                        obj.correction_target,
+                        obj.correction_reference_peak_id,
+                    )
+                )
+            elif isinstance(obj, Peak) and obj.model.reference_position_parameter is not None:
+                assert obj.parent_id is not None
+                region = collection.get_typed(obj.parent_id, Region)
+                assert region.parent_id is not None
+                param = obj.get_param(obj.model.reference_position_parameter)
+                references.append(
+                    ChargeReferenceOption(
+                        obj.id_,
+                        region.parent_id,
+                        region.id_,
+                        obj.name or obj.id_,
+                        param.value,
+                        param.expr,
+                        param.vary,
+                    )
+                )
+        return tuple(spectra), tuple(references)
 
     def preview(
         self,
