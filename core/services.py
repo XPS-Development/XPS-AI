@@ -386,6 +386,8 @@ class SpectrumService(BaseCoreService):
             New y-axis data.
         """
         spectrum = self._get_typed(spectrum_id, Spectrum)
+        if spectrum.charge_correction and self.collection.get_children(spectrum_id):
+            raise ValueError("Reset charge correction before replacing data with a decomposition")
         spectrum.x = x
         spectrum.y = y
         spectrum.charge_correction = 0.0
