@@ -16,6 +16,7 @@ from .changes import (
     CreateRegion,
     CreateSpectrum,
     FullRemoveObject,
+    MovePeak,
     RemoveMetadata,
     RemoveObject,
     RenameComponent,
@@ -37,6 +38,7 @@ from .commands import (
     CreateRegionCommand,
     CreateSpectrumCommand,
     FullRemoveObjectCommand,
+    MovePeakCommand,
     RemoveMetadataCommand,
     RemoveObjectCommand,
     RenameComponentCommand,
@@ -256,6 +258,7 @@ def create_default_registry() -> CommandRegistry:
     """
     registry = CommandRegistry()
     registry.register(ApplyChargeCorrection, ChargeCorrectionCommand)
+    registry.register(MovePeak, MovePeakCommand)
     registry.register(UpdateParameter, UpdateParameterCommand)
     registry.register(RenameComponent, RenameComponentCommand)
     registry.register(UpdateRegionSlice, UpdateRegionSliceCommand)

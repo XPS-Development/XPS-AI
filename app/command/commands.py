@@ -26,6 +26,7 @@ from .changes import (
     CreateRegion,
     CreateSpectrum,
     FullRemoveObject,
+    MovePeak,
     ParameterField,
     RemoveMetadata,
     RemoveObject,
@@ -65,6 +66,34 @@ class Command(ABC):
     @abstractmethod
     def undo(self, ctx: CoreContext) -> None:
         """Revert the command on the core model."""
+
+
+class MovePeakCommand(Command):
+    """Move an existing peak while preserving its identity and parameters."""
+
+    ui_refresh = UiRefresh.ALL
+
+    def __init__(self, peak_id: str, old_region_id: str, new_region_id: str) -> None:
+        self.peak_id = peak_id
+        self.old_region_id = old_region_id
+        self.new_region_id = new_region_id
+
+    @classmethod
+    def from_change(cls, change: BaseChange, ctx: CoreContext) -> "MovePeakCommand":
+        """Capture the source region for undo."""
+        if not isinstance(change, MovePeak):
+            raise TypeError("Expected MovePeak")
+        peak = ctx.query.collection.get_typed(change.peak_id, Peak)
+        assert peak.parent_id is not None
+        return cls(change.peak_id, peak.parent_id, change.region_id)
+
+    def apply(self, ctx: CoreContext) -> None:
+        """Move the peak to its destination."""
+        ctx.component.move_peak(self.peak_id, self.new_region_id)
+
+    def undo(self, ctx: CoreContext) -> None:
+        """Restore the original region."""
+        ctx.component.move_peak(self.peak_id, self.old_region_id)
 
 
 class ChargeCorrectionCommand(Command):

@@ -386,3 +386,23 @@ def test_estimated_preview_is_applied_once_and_rejects_stale_state(simple_collec
     with pytest.raises(ValueError, match="document changed"):
         app.apply_charge_correction_preview(preview)
     assert simple_collection.get_typed("s1", Spectrum).charge_correction == 0
+
+
+def test_split_corrected_region_preserves_reference_constraints_and_undo(simple_collection):
+    from app.orchestration import AppOrchestrator
+    from app.parameters import AppParameters
+
+    app = AppOrchestrator(simple_collection, AppParameters(automatic_methods=False))
+    app.apply_charge_correction("p1", -1, ["s1"], confirm_unknown_scale=True)
+    peak = simple_collection.get_typed("p1", Peak)
+    peak.set_param("cen", lower=-3, upper=2)
+    x = app.query.get_spectrum_dto("s1").x
+    app.split_region("r1", float(x[95]))
+    moved = simple_collection.get_typed("p1", Peak)
+    assert moved is peak
+    assert moved.parent_id != "r1"
+    assert (moved.get_param("cen").lower, moved.get_param("cen").upper) == (-3, 2)
+    assert not moved.get_param("cen").vary
+    app.undo()
+    assert peak.parent_id == "r1"
+    assert not peak.get_param("cen").vary

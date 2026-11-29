@@ -680,6 +680,16 @@ class ComponentService(BaseCoreService):
 
     DEFAULT_NORMALIZATION_FIELDS = ("value", "lower", "upper")
 
+    def move_peak(self, peak_id: str, region_id: str) -> None:
+        """Move a peak between regions within the same spectrum."""
+        peak = self._get_typed(peak_id, Peak)
+        assert peak.parent_id is not None
+        source = self._get_typed(peak.parent_id, Region)
+        target = self._get_typed(region_id, Region)
+        if source.parent_id != target.parent_id:
+            raise ValueError("A peak can only move within the same spectrum")
+        peak.parent_id = region_id
+
     @staticmethod
     def _create_component_obj(
         region_id: str,

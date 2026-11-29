@@ -81,6 +81,14 @@ class RenameComponent:
 
 
 @dataclass(frozen=True)
+class MovePeak:
+    """Move a peak to another region without discarding its parameters."""
+
+    peak_id: str
+    region_id: str
+
+
+@dataclass(frozen=True)
 class UpdateRegionSlice:
     """Change to update the index slice of an existing region."""
 
@@ -268,6 +276,7 @@ class SetAnalyticalTable:
 BaseChange = (
     ApplyChargeCorrection
     | UpdateParameter
+    | MovePeak
     | RenameComponent
     | UpdateRegionSlice
     | RemoveObject

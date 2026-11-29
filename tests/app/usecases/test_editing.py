@@ -10,7 +10,7 @@ from app.command.changes import (
     CreateBackground,
     CreatePeak,
     CreateRegion,
-    RemoveObject,
+    MovePeak,
     RenameComponent,
     ReplaceBackgroundModel,
     ReplacePeakModel,
@@ -331,8 +331,7 @@ def test_split_region_moves_boundary_peak_right_and_keeps_id(
     slice_changes = [c for c in change.changes if isinstance(c, UpdateRegionSlice)]
     create_regions = [c for c in change.changes if isinstance(c, CreateRegion)]
     create_bgs = [c for c in change.changes if isinstance(c, CreateBackground)]
-    removes = [c for c in change.changes if isinstance(c, RemoveObject)]
-    create_peaks = [c for c in change.changes if isinstance(c, CreatePeak)]
+    moves = [c for c in change.changes if isinstance(c, MovePeak)]
 
     assert len(slice_changes) == 1
     assert slice_changes[0].region_id == region_id
@@ -351,13 +350,7 @@ def test_split_region_moves_boundary_peak_right_and_keeps_id(
     assert create_bgs[0].model_name == "constant"
     assert create_bgs[0].parameters is not None
 
-    assert removes == [RemoveObject(obj_id=peak_id)]
-    assert len(create_peaks) == 1
-    assert create_peaks[0].peak_id == peak_id
-    assert create_peaks[0].region_id == right_id
-    assert create_peaks[0].parameters == {
-        name: param.value for name, param in peak.parameters.items()
-    }
+    assert moves == [MovePeak(peak_id=peak_id, region_id=right_id)]
 
 
 def test_split_region_keeps_left_peak_when_cen_is_left_of_split(
@@ -377,7 +370,7 @@ def test_split_region_keeps_left_peak_when_cen_is_left_of_split(
     change = editing.split_region(region_id, split_x)
 
     assert isinstance(change, CompositeChange)
-    assert not any(isinstance(c, RemoveObject) for c in change.changes)
+    assert not any(isinstance(c, MovePeak) for c in change.changes)
     assert not any(isinstance(c, CreatePeak) for c in change.changes)
     create_regions = [c for c in change.changes if isinstance(c, CreateRegion)]
     assert len(create_regions) == 1
