@@ -1,5 +1,6 @@
 """Core services for querying, mutating, and evaluating domain objects."""
 
+import math
 from dataclasses import asdict, dataclass
 from typing import Literal, TypeVar, overload
 
@@ -308,6 +309,12 @@ class SpectrumService(BaseCoreService):
     This includes creation, data replacement, and removal of spectra.
     """
 
+    def set_charge_correction(self, spectrum_id: str, correction: float) -> None:
+        """Set the finite accumulated energy correction for a spectrum."""
+        if not math.isfinite(correction):
+            raise ValueError("Charge correction must be finite")
+        self._get_typed(spectrum_id, Spectrum).charge_correction = correction
+
     @staticmethod
     def _create_spectrum_obj(x: NDArray, y: NDArray, spectrum_id: str | None = None) -> Spectrum:
         """Create a new spectrum object."""
@@ -361,6 +368,11 @@ class SpectrumService(BaseCoreService):
         spectrum = self._get_typed(spectrum_id, Spectrum)
         spectrum.x = x
         spectrum.y = y
+        spectrum.charge_correction = 0.0
+        spectrum.correction_reference_spectrum_id = None
+        spectrum.correction_reference_peak_id = None
+        spectrum.correction_target = None
+        spectrum.energy_scale = None
         spectrum.norm_ctx = NormalizationContext.from_array(y)
 
 
@@ -393,7 +405,7 @@ class RegionService(BaseCoreService):
         if value is None:
             return None
 
-        return find_closest_index(value, self._get_typed(spectrum_id, Spectrum).x)
+        return find_closest_index(value, self._get_typed(spectrum_id, Spectrum).working_x)
 
     def _check_slice(
         self,
@@ -530,8 +542,8 @@ class RegionService(BaseCoreService):
         assert region.parent_id is not None
         spectrum = self._get_typed(region.parent_id, Spectrum)
         if mode == "value":
-            start_val = spectrum.x[region.slice_.start]
-            stop_val = spectrum.x[region.slice_.stop - 1]
+            start_val = spectrum.working_x[region.slice_.start]
+            stop_val = spectrum.working_x[region.slice_.stop - 1]
             return (float(start_val), float(stop_val))
 
         return (int(region.slice_.start), int(region.slice_.stop))
@@ -600,7 +612,7 @@ class DataQueryService(BaseCoreService):
         else:
             y = spectrum.y
 
-        x = spectrum.x.view()
+        x = spectrum.working_x
         y = y.view()
 
         return x, y

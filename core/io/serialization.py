@@ -38,7 +38,7 @@ from core.services import MetadataService
 LoadMode = Literal["append", "replace", "new"]
 DeserializeResult = CoreCollection | tuple[CoreCollection, MetadataService]
 
-VERSION = "1.2"
+VERSION = "1.3"
 
 
 def _serialize_spectrum(spectrum: Spectrum, metadata: Metadata | None = None) -> dict[str, Any]:
@@ -85,6 +85,11 @@ def _serialize_spectrum(spectrum: Spectrum, metadata: Metadata | None = None) ->
         "x_step": x_step,
         "x_num_points": x_num_points,
         "y": y_list,
+        "charge_correction": spectrum.charge_correction,
+        "energy_scale": spectrum.energy_scale,
+        "correction_reference_spectrum_id": spectrum.correction_reference_spectrum_id,
+        "correction_reference_peak_id": spectrum.correction_reference_peak_id,
+        "correction_target": spectrum.correction_target,
     }
     # A document can contain several measured energy windows in one spectrum.
     # Keep every energy when the compact regular-grid representation is lossy.
@@ -423,7 +428,16 @@ def _deserialize_spectrum(obj_data: dict[str, Any]) -> Spectrum:
         raise ValueError("Spectrum energy and intensity arrays must have equal lengths")
 
     # Create Spectrum with explicit ID
-    spectrum = Spectrum(x=x, y=y, id_=obj_data["id"])
+    spectrum = Spectrum(
+        x=x,
+        y=y,
+        id_=obj_data["id"],
+        charge_correction=obj_data.get("charge_correction", 0.0),
+        energy_scale=obj_data.get("energy_scale"),
+        correction_reference_spectrum_id=obj_data.get("correction_reference_spectrum_id"),
+        correction_reference_peak_id=obj_data.get("correction_reference_peak_id"),
+        correction_target=obj_data.get("correction_target"),
+    )
 
     return spectrum
 
@@ -606,7 +620,7 @@ def deserialize(
     """
     if mode not in ("append", "replace", "new"):
         raise ValueError(f"Invalid load mode: {mode}")
-    if data.get("version") not in ("1.0", VERSION):
+    if data.get("version") not in ("1.0", "1.2", VERSION):
         raise ValueError(f"Version mismatch: expected 1.0 or {VERSION}, got {data.get('version')}")
     if mode == "new" and (collection is not None or metadata_service is not None):
         raise ValueError("mode='new' requires collection and metadata_service to be None")
