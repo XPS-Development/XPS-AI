@@ -133,12 +133,18 @@ def test_conflicting_or_invalid_constraints_leave_document_unchanged(simple_coll
     assert second.get_param("cen").expr == expression
 
 
-def test_shift_preserves_evaluated_curves_and_irregular_grid(simple_collection):
+@pytest.mark.parametrize("axis_kind", ["ascending", "descending", "windows"])
+def test_shift_preserves_evaluated_curves_and_irregular_grid(simple_collection, axis_kind):
     from app.query_service import QueryService
     from core.evaluation import component_y
 
     spectrum = simple_collection.get_typed("s1", Spectrum)
-    spectrum.x = np.linspace(-10, 10, len(spectrum.x)) ** 3
+    axis = np.linspace(-10, 10, len(spectrum.x)) ** 3
+    if axis_kind == "descending":
+        axis = axis[::-1].copy()
+    elif axis_kind == "windows":
+        axis = np.concatenate((axis[:100], axis[:100]))
+    spectrum.x = axis
     original = spectrum.x.copy()
     ctx = CoreContext.from_collection(simple_collection)
     query = QueryService(ctx)
