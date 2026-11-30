@@ -41,9 +41,7 @@ def import_spectra(
 
     for _i, ps in enumerate(parsed):
         sid = f"s{uuid4().hex}"
-        changes.append(
-            CreateSpectrum(x=ps.x, y=ps.y, spectrum_id=sid, energy_scale=ps.energy_scale)
-        )
+        changes.append(CreateSpectrum(x=ps.x, y=ps.y, spectrum_id=sid))
         changes.append(SetMetadata(obj_id=sid, metadata=ps.metadata))
 
     return CompositeChange(changes=changes)

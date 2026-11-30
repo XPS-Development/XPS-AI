@@ -63,8 +63,7 @@ class ChargeCorrectionDialog(QDialog):
                 else ""
             )
             item = QListWidgetItem(
-                f"{spectrum.name} [{spectrum.scale or 'unknown'}]  "
-                f"current {spectrum.correction:+.4f} eV{previous}",
+                f"{spectrum.name}  current {spectrum.correction:+.4f} eV{previous}",
                 self.targets,
             )
             item.setData(Qt.ItemDataRole.UserRole, spectrum.id_)
@@ -73,10 +72,6 @@ class ChargeCorrectionDialog(QDialog):
                 Qt.CheckState.Checked if spectrum.id_ == spectrum_id else Qt.CheckState.Unchecked
             )
         layout.addWidget(self.targets)
-        self.confirm_unknown = QCheckBox(
-            "I confirm spectra with unknown scale use the same energy scale", self
-        )
-        layout.addWidget(self.confirm_unknown)
         self.fix_reference = QCheckBox("Fix reference position at the target", self)
         self.fix_reference.setChecked(True)
         layout.addWidget(self.fix_reference)
@@ -92,7 +87,6 @@ class ChargeCorrectionDialog(QDialog):
         self.reference.currentIndexChanged.connect(self._reference_changed)
         self.target.textChanged.connect(self._update_preview)
         self.targets.itemChanged.connect(self._update_preview)
-        self.confirm_unknown.toggled.connect(self._update_preview)
         self._reference_changed()
 
     def _selected_ids(self) -> list[str]:
@@ -115,9 +109,7 @@ class ChargeCorrectionDialog(QDialog):
             if spectrum.target is not None and spectrum.reference_peak_id == reference.peak_id
             else ""
         )
-        self.current.setText(
-            f"{reference.position:.4f} eV ({spectrum.scale or 'unknown scale'}){residual}"
-        )
+        self.current.setText(f"{reference.position:.4f} eV{residual}")
         self.fix_reference.setEnabled(not bool(reference.expr))
         for i in range(self.targets.count()):
             item = self.targets.item(i)
@@ -141,7 +133,6 @@ class ChargeCorrectionDialog(QDialog):
                 peak_id,
                 float(self.target.text()),
                 self._selected_ids(),
-                confirm_unknown_scale=self.confirm_unknown.isChecked(),
             )
         except (ValueError, KeyError, RuntimeError) as exc:
             self.preview_label.setText(str(exc))
@@ -165,7 +156,6 @@ class ChargeCorrectionDialog(QDialog):
                 self.reference.currentData(),
                 float(self.target.text()),
                 self._selected_ids(),
-                confirm_unknown_scale=self.confirm_unknown.isChecked(),
                 fix_reference=self.fix_reference.isChecked() and self.fix_reference.isEnabled(),
             )
         except (ValueError, KeyError, RuntimeError) as exc:

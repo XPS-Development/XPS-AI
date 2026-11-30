@@ -220,15 +220,12 @@ class ControllerWrapper(QObject):
         peak_id: str,
         target: float,
         spectrum_ids: Sequence[str],
-        *,
-        confirm_unknown_scale: bool = False,
     ) -> ChargeCorrectionPreview:
         """Calculate a charge correction without changing the document."""
         return self._orchestrator.preview_charge_correction(
             peak_id,
             target,
             spectrum_ids,
-            confirm_unknown_scale=confirm_unknown_scale,
         )
 
     def apply_charge_correction(
@@ -236,8 +233,6 @@ class ControllerWrapper(QObject):
         peak_id: str,
         target: float,
         spectrum_ids: Sequence[str],
-        *,
-        confirm_unknown_scale: bool = False,
         fix_reference: bool = True,
     ) -> None:
         """Apply the requested charge correction and emit command refresh signals."""
@@ -246,7 +241,6 @@ class ControllerWrapper(QObject):
             peak_id,
             target,
             spectrum_ids,
-            confirm_unknown_scale=confirm_unknown_scale,
             fix_reference=fix_reference,
         )
 

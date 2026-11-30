@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
 from app.command.changes import ApplyChargeCorrection, ChargeParameterState, ChargeSpectrumState
 from core.fitting.expressions import validate_transferred_expressions
@@ -32,7 +32,6 @@ class ChargeSpectrumOption:
 
     id_: str
     name: str
-    scale: Literal["BE", "KE"] | None
     correction: float
     target: float | None
     reference_peak_id: str | None
@@ -68,7 +67,6 @@ class ChargeCorrectionUseCases:
                     ChargeSpectrumOption(
                         obj.id_,
                         getattr(metadata, "name", None) or obj.id_,
-                        obj.energy_scale,
                         obj.charge_correction,
                         obj.correction_target,
                         obj.correction_reference_peak_id,
@@ -96,8 +94,6 @@ class ChargeCorrectionUseCases:
         peak_id: str,
         target: float,
         spectrum_ids: Sequence[str],
-        *,
-        confirm_unknown_scale: bool = False,
     ) -> ChargeCorrectionPreview:
         """Calculate the shift from the current stored position and selected spectra."""
         collection = self._ctx.query.collection
@@ -117,11 +113,6 @@ class ChargeCorrectionUseCases:
         if spectrum.id_ not in ids:
             raise ValueError("The reference spectrum must be selected")
         spectra = [collection.get_typed(sid, Spectrum) for sid in ids]
-        known_scales = {s.energy_scale for s in spectra if s.energy_scale is not None}
-        if len(known_scales) > 1:
-            raise ValueError("Binding and kinetic energy scales cannot be mixed")
-        if any(s.energy_scale is None for s in spectra) and not confirm_unknown_scale:
-            raise ValueError("Confirm the common energy scale for spectra with unknown scale")
         delta = target - current_position
         if not math.isfinite(delta):
             raise ValueError("Correction delta must be finite")
@@ -142,14 +133,10 @@ class ChargeCorrectionUseCases:
         peak_id: str,
         target: float,
         spectrum_ids: Sequence[str],
-        *,
-        confirm_unknown_scale: bool = False,
         fix_reference: bool = True,
     ) -> ApplyChargeCorrection:
         """Validate the current decomposition and prepare one correction command."""
-        preview = self.preview(
-            peak_id, target, spectrum_ids, confirm_unknown_scale=confirm_unknown_scale
-        )
+        preview = self.preview(peak_id, target, spectrum_ids)
         states = tuple(
             ChargeSpectrumState(sid, total, preview.reference_spectrum_id, peak_id, target)
             for sid, _, total in preview.corrections

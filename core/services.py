@@ -335,12 +335,11 @@ class SpectrumService(BaseCoreService):
         x: NDArray,
         y: NDArray,
         spectrum_id: str | None = None,
-        energy_scale: Literal["BE", "KE"] | None = None,
     ) -> Spectrum:
         """Create a new spectrum object."""
         if spectrum_id is None:
-            return Spectrum(x=x, y=y, energy_scale=energy_scale)
-        return Spectrum(x=x, y=y, id_=spectrum_id, energy_scale=energy_scale)
+            return Spectrum(x=x, y=y)
+        return Spectrum(x=x, y=y, id_=spectrum_id)
 
     def create_spectrum(
         self,
@@ -394,7 +393,6 @@ class SpectrumService(BaseCoreService):
         spectrum.correction_reference_spectrum_id = None
         spectrum.correction_reference_peak_id = None
         spectrum.correction_target = None
-        spectrum.energy_scale = None
         spectrum.norm_ctx = NormalizationContext.from_array(y)
 
 

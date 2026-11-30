@@ -46,11 +46,11 @@ def test_import_spectra_execute_via_command_executor(empty_collection):
     assert isinstance(metadata, SpectrumMetadata)
     assert metadata.name == "Ag3d"
     assert "test_1_spec.txt" in metadata.file
-    assert empty_collection.get_typed(spectrum_ids[0], Spectrum).energy_scale == "BE"
+    assert empty_collection.get_typed(spectrum_ids[0], Spectrum).x[-1] == 380.0
 
 
-def test_import_preserves_selected_kinetic_scale(empty_collection):
-    """The imported scale follows the parser output and survives undo and redo."""
+def test_import_preserves_selected_kinetic_axis(empty_collection):
+    """The imported axis follows the parser setting and survives undo and redo."""
     from core.services import CoreContext
 
     ctx = CoreContext.from_collection(empty_collection)
@@ -59,10 +59,10 @@ def test_import_preserves_selected_kinetic_scale(empty_collection):
     spectrum = next(
         obj for obj in empty_collection.objects_index.values() if isinstance(obj, Spectrum)
     )
-    assert spectrum.energy_scale == "KE"
+    assert spectrum.x[0] == 873.6
     executor.undo()
     executor.redo()
-    assert empty_collection.get_typed(spectrum.id_, Spectrum).energy_scale == "KE"
+    assert empty_collection.get_typed(spectrum.id_, Spectrum).x[0] == 873.6
 
 
 def test_import_spectra_undo_removes_spectra(empty_collection):

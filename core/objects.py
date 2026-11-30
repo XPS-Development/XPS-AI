@@ -1,7 +1,7 @@
 """Domain objects: spectra, regions, peaks, backgrounds, and runtime parameters."""
 
 from dataclasses import asdict, dataclass, field
-from typing import Literal, Protocol, cast, runtime_checkable
+from typing import Protocol, cast, runtime_checkable
 from uuid import uuid4
 
 import numpy as np
@@ -580,7 +580,6 @@ class Spectrum:
     parent_id: str | None = None
 
     charge_correction: float = 0.0
-    energy_scale: Literal["BE", "KE"] | None = None
     correction_reference_spectrum_id: str | None = None
     correction_reference_peak_id: str | None = None
     correction_target: float | None = None
@@ -602,8 +601,6 @@ class Spectrum:
     def _validate(self) -> None:
         if not np.isfinite(self.charge_correction):
             raise ValueError("Charge correction must be finite")
-        if self.energy_scale not in (None, "BE", "KE"):
-            raise ValueError("Invalid energy scale")
         if self.correction_target is not None and not np.isfinite(self.correction_target):
             raise ValueError("Correction target must be finite")
         if not isinstance(self.x, np.ndarray) or not isinstance(self.y, np.ndarray):

@@ -233,15 +233,12 @@ class AppOrchestrator:
         peak_id: str,
         target: float,
         spectrum_ids: Sequence[str],
-        *,
-        confirm_unknown_scale: bool = False,
     ) -> ChargeCorrectionPreview:
         """Calculate and validate the requested correction without changing the document."""
         return self._charge_correction.preview(
             peak_id,
             target,
             spectrum_ids,
-            confirm_unknown_scale=confirm_unknown_scale,
         )
 
     def charge_correction_options(
@@ -255,8 +252,6 @@ class AppOrchestrator:
         peak_id: str,
         target: float,
         spectrum_ids: Sequence[str],
-        *,
-        confirm_unknown_scale: bool = False,
         fix_reference: bool = True,
     ) -> None:
         """Revalidate and apply a correction as one undoable command."""
@@ -264,7 +259,6 @@ class AppOrchestrator:
             peak_id,
             target,
             spectrum_ids,
-            confirm_unknown_scale=confirm_unknown_scale,
             fix_reference=fix_reference,
         )
         self.execute(change)

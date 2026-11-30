@@ -105,7 +105,6 @@ def parse_averaged_regions(path: Path) -> list[ParsedSpectrum]:
             ParsedSpectrum(
                 x=np.asarray(xs, dtype=np.float64),
                 y=np.asarray(ys, dtype=np.float64),
-                energy_scale="BE",
                 metadata=SpectrumMetadata(
                     name=name,
                     group="",

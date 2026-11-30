@@ -26,7 +26,6 @@ def test_corrected_nonuniform_axis_roundtrip(simple_collection):
     spectrum = next(o for o in simple_collection.objects_index.values() if isinstance(o, Spectrum))
     spectrum.x = np.arange(len(spectrum.y), dtype=float) ** 2
     spectrum.charge_correction = -1.25
-    spectrum.energy_scale = "BE"
     spectrum.correction_reference_spectrum_id = spectrum.id_
     spectrum.correction_reference_peak_id = "deleted-peak"
     spectrum.correction_target = 284.8
@@ -36,7 +35,6 @@ def test_corrected_nonuniform_axis_roundtrip(simple_collection):
     )
     np.testing.assert_array_equal(restored.x, spectrum.x)
     np.testing.assert_array_equal(restored.working_x, spectrum.x - 1.25)
-    assert restored.energy_scale == "BE"
     assert restored.correction_reference_peak_id == "deleted-peak"
     assert restored.correction_target == 284.8
 
