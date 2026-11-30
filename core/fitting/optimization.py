@@ -581,7 +581,6 @@ class LmfitOptimizer:
         contexts: tuple[OptimizationContext, ...],
         *,
         expression_plan: OptimizationExpressionPlan | None = None,
-        require_success: bool = False,
         **kwargs,
     ) -> tuple[OptimizedComponent, ...]:
         """
@@ -608,15 +607,11 @@ class LmfitOptimizer:
             **kwargs,
             nan_policy="omit",
         )
-        if require_success and not result.success:
-            raise RuntimeError(f"Reference estimation fit failed: {result.message}")
         return self._result_to_optimized(result)
 
 
 def optimize(
     contexts: Sequence[OptimizationContext],
-    *,
-    require_success: bool = False,
     **kwargs,
 ) -> tuple[OptimizedComponent, ...]:
     """
@@ -648,10 +643,6 @@ def optimize(
         else:
             # Per-group plan so exprs never reference params outside this minimize.
             group_plan = _build_expression_plan(ctx_group)
-        result.extend(
-            optimizer.optimize(
-                ctx_group, expression_plan=group_plan, require_success=require_success, **kwargs
-            )
-        )
+        result.extend(optimizer.optimize(ctx_group, expression_plan=group_plan, **kwargs))
 
     return tuple(result)

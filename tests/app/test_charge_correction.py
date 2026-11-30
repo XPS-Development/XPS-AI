@@ -27,14 +27,14 @@ def test_apply_repeat_reset_and_undo(simple_collection):
     raw = simple_collection.get_typed("s1", Spectrum).x.copy()
     preview = service.preview("p1", -1, ["s1", "s2"], confirm_unknown_scale=True)
     assert preview.delta == -1
-    executor.execute(preview.change)
+    executor.execute(service.apply("p1", -1, ["s1", "s2"], confirm_unknown_scale=True))
     assert peak.get_param("cen").value == -1
     assert (peak.get_param("cen").lower, peak.get_param("cen").upper) == (-3, 2)
     assert not peak.get_param("cen").vary
     np.testing.assert_allclose(ctx.data.get_spectrum_data("s1")[0], raw - 1)
     again = service.preview("p1", -1.1, ["s1", "s2"], confirm_unknown_scale=True)
     assert again.corrections[0][2] == pytest.approx(-1.1)
-    executor.execute(again.change)
+    executor.execute(service.apply("p1", -1.1, ["s1", "s2"], confirm_unknown_scale=True))
     executor.execute(service.reset(["s1"]))
     assert peak.get_param("cen").value == pytest.approx(0)
     np.testing.assert_array_equal(ctx.data.get_spectrum_data("s1")[0], raw)
@@ -55,11 +55,12 @@ def test_linked_transfer_is_checked_before_mutation(simple_collection):
     service = ChargeCorrectionUseCases(ctx)
     second = simple_collection.get_typed("p2", Peak)
     second.set_param("cen", expr="p1 + 2")
+    assert service.preview("p1", -1, ["s1"], confirm_unknown_scale=True).delta == -1
     with pytest.raises(ValueError, match=r"Conflicting expression.*p2"):
-        service.preview("p1", -1, ["s1"], confirm_unknown_scale=True)
+        service.apply("p1", -1, ["s1"], confirm_unknown_scale=True)
     assert simple_collection.get_typed("s1", Spectrum).charge_correction == 0
-    preview = service.preview("p1", -1, ["s1", "s2"], confirm_unknown_scale=True)
-    CommandExecutor(ctx, UndoRedoStack(), create_default_registry()).execute(preview.change)
+    change = service.apply("p1", -1, ["s1", "s2"], confirm_unknown_scale=True)
+    CommandExecutor(ctx, UndoRedoStack(), create_default_registry()).execute(change)
     assert second.get_param("cen").value == 1
     assert second.get_param("cen").expr == "p1 + 2"
     with pytest.raises(ValueError, match="Conflicting expression"):
@@ -70,52 +71,13 @@ def test_scale_and_reference_validation(simple_collection):
     _second_spectrum(simple_collection)
     service = ChargeCorrectionUseCases(CoreContext.from_collection(simple_collection))
     with pytest.raises(ValueError, match="reference spectrum"):
-        service.preview("p1", 1, ["s2"])
+        service.apply("p1", 1, ["s2"])
     with pytest.raises(ValueError, match="unknown scale"):
-        service.preview("p1", 1, ["s1"])
+        service.apply("p1", 1, ["s1"])
     simple_collection.get_typed("s1", Spectrum).energy_scale = "BE"
     simple_collection.get_typed("s2", Spectrum).energy_scale = "KE"
     with pytest.raises(ValueError, match="cannot be mixed"):
-        service.preview("p1", 1, ["s1", "s2"], confirm_unknown_scale=True)
-
-
-def test_estimate_fixed_reference_is_transactional(simple_collection):
-    from app.orchestration import AppOrchestrator
-    from app.parameters import AppParameters
-
-    peak = simple_collection.get_typed("p1", Peak)
-    peak.set_param("cen", value=0.4, vary=False)
-    app = AppOrchestrator(simple_collection, AppParameters())
-    preview = app.estimate_charge_correction("p1", -1, ["s1"], confirm_unknown_scale=True)
-    assert abs(preview.current_position) < 0.1
-    assert peak.get_param("cen").value == 0.4
-    assert not app.can_undo
-    app.apply_estimated_charge_correction("p1", -1, ["s1"], confirm_unknown_scale=True)
-    assert peak.get_param("cen").value == pytest.approx(-1)
-    assert not peak.get_param("cen").vary
-    assert simple_collection.get_typed("s1", Spectrum).charge_correction == pytest.approx(
-        preview.delta
-    )
-    app.undo()
-    assert peak.get_param("cen").value == 0.4
-    assert not peak.get_param("cen").vary
-
-
-def test_reference_estimation_failure_does_not_modify_document(simple_collection, monkeypatch):
-    from app.orchestration import AppOrchestrator
-    from app.parameters import AppParameters
-
-    app = AppOrchestrator(simple_collection, AppParameters())
-
-    def fail(*args, **kwargs):
-        raise RuntimeError("estimation failed")
-
-    monkeypatch.setattr("app.orchestration.optimize", fail)
-    with pytest.raises(RuntimeError, match="estimation failed"):
-        app.apply_estimated_charge_correction("p1", -1, ["s1"], confirm_unknown_scale=True)
-    assert simple_collection.get_typed("s1", Spectrum).charge_correction == 0
-    assert simple_collection.get_typed("p1", Peak).get_param("cen").value == 0
-    assert not app.can_undo
+        service.apply("p1", 1, ["s1", "s2"], confirm_unknown_scale=True)
 
 
 @pytest.mark.parametrize("expression", ["p1 * 2", "missing + 2", "p2 + 2"])
@@ -126,7 +88,7 @@ def test_conflicting_or_invalid_constraints_leave_document_unchanged(simple_coll
     second.set_param("cen", expr=expression)
     raw = simple_collection.get_typed("s1", Spectrum).x.copy()
     with pytest.raises(ValueError, match="expression"):
-        ChargeCorrectionUseCases(ctx).preview("p1", -1, ["s1", "s2"], confirm_unknown_scale=True)
+        ChargeCorrectionUseCases(ctx).apply("p1", -1, ["s1", "s2"], confirm_unknown_scale=True)
     np.testing.assert_array_equal(simple_collection.get_typed("s1", Spectrum).x, raw)
     assert simple_collection.get_typed("s1", Spectrum).charge_correction == 0
     assert simple_collection.get_typed("p1", Peak).get_param("cen").value == 0
@@ -152,7 +114,7 @@ def test_shift_preserves_evaluated_curves_and_irregular_grid(simple_collection, 
     before = [component_y(component, region.x, region.y) for component in components]
     executor = CommandExecutor(ctx, UndoRedoStack(), create_default_registry())
     executor.execute(
-        ChargeCorrectionUseCases(ctx).preview("p1", -1, ["s1"], confirm_unknown_scale=True).change
+        ChargeCorrectionUseCases(ctx).apply("p1", -1, ["s1"], confirm_unknown_scale=True)
     )
     shifted_region, shifted_components = query.get_region_dto_repr("r1")
     for expected, component in zip(before, shifted_components, strict=True):
@@ -185,7 +147,7 @@ def test_custom_model_energy_contract_controls_reference_and_transfer(simple_col
     ctx = CoreContext.from_collection(simple_collection)
     service = ChargeCorrectionUseCases(ctx)
     executor = CommandExecutor(ctx, UndoRedoStack(), create_default_registry())
-    executor.execute(service.preview("custom", 1, ["s1"], confirm_unknown_scale=True).change)
+    executor.execute(service.apply("custom", 1, ["s1"], confirm_unknown_scale=True))
     assert peak.get_param("position").value == 1
     assert peak.get_param("edge").value == 4
     assert peak.get_param("width").value == 1
@@ -214,17 +176,17 @@ def test_fit_and_csv_use_working_axis_after_correction(simple_collection, tmp_pa
     np.testing.assert_allclose(exported[:, 0], raw - 1)
 
 
-def test_zero_shift_can_fix_and_release_reference(simple_collection):
+def test_unchecking_fix_preserves_current_variation_mode(simple_collection):
     ctx = CoreContext.from_collection(simple_collection)
     service = ChargeCorrectionUseCases(ctx)
     executor = CommandExecutor(ctx, UndoRedoStack(), create_default_registry())
     param = simple_collection.get_typed("p1", Peak).get_param("cen")
-    executor.execute(service.preview("p1", 0, ["s1"], confirm_unknown_scale=True).change)
+    executor.execute(service.apply("p1", 0, ["s1"], confirm_unknown_scale=True))
     assert not param.vary
     executor.execute(
-        service.preview("p1", 0, ["s1"], confirm_unknown_scale=True, fix_reference=False).change
+        service.apply("p1", 0, ["s1"], confirm_unknown_scale=True, fix_reference=False)
     )
-    assert param.vary
+    assert not param.vary
     executor.undo()
     assert not param.vary
     executor.undo()
@@ -292,7 +254,7 @@ def test_copy_with_link_uses_working_coordinates(simple_collection):
         app.reset_charge_correction(["s1"])
 
 
-def test_correction_marks_postprocessing_stale_and_refreshes_matching_input(simple_collection):
+def test_correction_keeps_postprocessing_snapshot_until_recalculation(simple_collection, tmp_path):
     from dataclasses import replace
 
     from app.orchestration import AppOrchestrator
@@ -321,8 +283,19 @@ def test_correction_marks_postprocessing_stale_and_refreshes_matching_input(simp
     assert current.steps[0].peaks[0].component_id == "p1"
     table = app.query.get_post_processing_table("pp")
     position_index = next(i for i, column in enumerate(table.columns) if column.id_ == "position")
-    assert table.rows[0].cells[position_index].value == -1
+    assert table.rows[0].cells[position_index].value == 0
     assert simple_collection.post_processing["pp"].result.series.steps[0].peaks[0].position == 0
+    path = tmp_path / "series.csv"
+    with pytest.raises(ValueError, match="Recalculate the series"):
+        app.export_post_processing("pp", path)
+    assert not path.exists()
+    app.run_post_processing("pp")
+    assert not app.query.get_post_processing_series("pp").stale
+    table = app.query.get_post_processing_table("pp")
+    assert table.rows[0].cells[position_index].value == -1
+    app.export_post_processing("pp", path)
+    assert path.is_file()
+    app.undo()
     app.undo()
     assert not app.query.get_post_processing_series("pp").stale
 
@@ -338,7 +311,7 @@ def test_transitive_constraint_outside_selection_blocks_transfer(simple_collecti
     simple_collection.get_typed("p2", Peak).set_param("cen", expr="p1 + 2")
     service = ChargeCorrectionUseCases(CoreContext.from_collection(simple_collection))
     with pytest.raises(ValueError, match="p3"):
-        service.preview("p1", -1, ["s1", "s2"], confirm_unknown_scale=True)
+        service.apply("p1", -1, ["s1", "s2"], confirm_unknown_scale=True)
     assert all(
         simple_collection.get_typed(sid, Spectrum).charge_correction == 0
         for sid in ("s1", "s2", "s3")
@@ -351,7 +324,7 @@ def test_saved_correction_can_reset_after_reference_deletion(simple_collection):
     ctx = CoreContext.from_collection(simple_collection)
     executor = CommandExecutor(ctx, UndoRedoStack(), create_default_registry())
     executor.execute(
-        ChargeCorrectionUseCases(ctx).preview("p1", -1, ["s1"], confirm_unknown_scale=True).change
+        ChargeCorrectionUseCases(ctx).apply("p1", -1, ["s1"], confirm_unknown_scale=True)
     )
     simple_collection.remove("p1")
     restored_result = deserialize(serialize(simple_collection), mode="new")
@@ -367,31 +340,6 @@ def test_saved_correction_can_reset_after_reference_deletion(simple_collection):
     assert spectrum.charge_correction == 0
     assert spectrum.correction_reference_peak_id is None
     np.testing.assert_array_equal(spectrum.working_x, spectrum.x)
-
-
-def test_estimated_preview_is_applied_once_and_rejects_stale_state(simple_collection, monkeypatch):
-    import app.orchestration as orchestration
-    from app.parameters import AppParameters
-
-    app = orchestration.AppOrchestrator(simple_collection, AppParameters())
-    original_optimize = orchestration.optimize
-    calls = []
-
-    def count(*args, **kwargs):
-        calls.append(1)
-        return original_optimize(*args, **kwargs)
-
-    monkeypatch.setattr(orchestration, "optimize", count)
-    preview = app.estimate_charge_correction("p1", -1, ["s1"], confirm_unknown_scale=True)
-    assert len(calls) == 1
-    app.apply_charge_correction_preview(preview)
-    assert len(calls) == 1
-    app.undo()
-    preview = app.preview_charge_correction("p1", -1, ["s1"], confirm_unknown_scale=True)
-    simple_collection.get_typed("p1", Peak).set_param("sig", value=2)
-    with pytest.raises(ValueError, match="document changed"):
-        app.apply_charge_correction_preview(preview)
-    assert simple_collection.get_typed("s1", Spectrum).charge_correction == 0
 
 
 def test_split_corrected_region_preserves_reference_constraints_and_undo(simple_collection):
@@ -426,6 +374,13 @@ def test_fit_with_free_reference_changes_position_without_changing_correction(si
     assert peak.get_param("cen").value == pytest.approx(-1, abs=0.1)
     assert peak.get_param("cen").vary
     assert simple_collection.get_typed("s1", Spectrum).charge_correction == -1
+    fitted_position = peak.get_param("cen").value
+    app.apply_charge_correction("p1", -1, ["s1"], confirm_unknown_scale=True)
+    assert peak.get_param("cen").value == pytest.approx(-1)
+    assert not peak.get_param("cen").vary
+    assert simple_collection.get_typed("s1", Spectrum).charge_correction == pytest.approx(
+        -1 + (-1 - fitted_position)
+    )
 
 
 def test_scaled_constraint_rejects_even_equal_shifts(simple_collection):
@@ -436,7 +391,7 @@ def test_scaled_constraint_rejects_even_equal_shifts(simple_collection):
     second.set_param("cen", value=2, expr="p1 * 2")
     service = ChargeCorrectionUseCases(CoreContext.from_collection(simple_collection))
     with pytest.raises(ValueError, match="Conflicting expression"):
-        service.preview("p1", 0, ["s1", "s2"], confirm_unknown_scale=True)
+        service.apply("p1", 0, ["s1", "s2"], confirm_unknown_scale=True)
     assert first.get_param("cen").value == 1
     assert second.get_param("cen").value == 2
 
@@ -451,5 +406,5 @@ def test_stale_linked_reference_is_rejected_before_delta_calculation(simple_coll
     # The proposed shift would make the stale value match the expression, but
     # it must not be used as a reference position in the first place.
     with pytest.raises(ValueError, match="Conflicting expression"):
-        service.preview("p1", 3, ["s1"], confirm_unknown_scale=True)
+        service.apply("p1", 3, ["s1"], confirm_unknown_scale=True)
     assert simple_collection.get_typed("s1", Spectrum).charge_correction == 0

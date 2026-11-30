@@ -671,12 +671,23 @@ def test_malformed_explicit_axis_is_rejected(axis):
         deserialize(data, mode="new")
 
 
-def test_tiny_nonuniform_axis_roundtrips_exactly(simple_collection):
+@pytest.mark.parametrize(("deviation", "explicit"), [(1e-10, False), (1e-8, True)])
+def test_axis_encoding_respects_absolute_tolerance(simple_collection, deviation, explicit):
     spectrum = next(o for o in simple_collection.objects_index.values() if isinstance(o, Spectrum))
-    spectrum.x = np.linspace(0, 1, len(spectrum.y))
-    spectrum.x[3] += 1e-10
+    spectrum.x = np.linspace(278, 300, len(spectrum.y))
+    spectrum.x[3] += deviation
+    spectrum.charge_correction = -1.25
     data = serialize(simple_collection)
+    saved = next(obj for obj in data["objects"] if obj["id"] == spectrum.id_)
+    assert ("x" in saved) is explicit
+    assert saved["x_start"] == spectrum.x[0]
+    assert saved["charge_correction"] == -1.25
+
     restored = _collection_from_new_result(deserialize(data, mode="new")).get_typed(
         spectrum.id_, Spectrum
     )
-    np.testing.assert_array_equal(restored.x, spectrum.x)
+    if explicit:
+        np.testing.assert_array_equal(restored.x, spectrum.x)
+    else:
+        np.testing.assert_allclose(restored.x, spectrum.x, atol=1e-9, rtol=0)
+    np.testing.assert_allclose(restored.working_x, spectrum.x - 1.25, atol=1e-9, rtol=0)

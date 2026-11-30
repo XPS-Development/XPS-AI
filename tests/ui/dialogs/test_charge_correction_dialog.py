@@ -1,4 +1,4 @@
-"""Charge-correction dialog forwards a validated preview and selection."""
+"""Charge-correction dialog previews the shift and applies the current selection."""
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QDialogButtonBox
