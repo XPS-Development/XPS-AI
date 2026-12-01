@@ -11,18 +11,22 @@ from dataclasses import asdict
 from typing import ClassVar, cast
 
 from core.metadata import Metadata
-from core.objects import Background, CoreObject, Peak, Spectrum
+from core.objects import Background, Component, CoreObject, Peak, Spectrum
 from core.post_processing.analysis import AnalyticalTableState
 from core.post_processing.state import PostProcessingSeries
 from core.services import ComponentService, CoreContext, RegionService, SpectrumService
 
 from .changes import (
+    ApplyChargeCorrection,
     BaseChange,
+    ChargeParameterState,
+    ChargeSpectrumState,
     CreateBackground,
     CreatePeak,
     CreateRegion,
     CreateSpectrum,
     FullRemoveObject,
+    MovePeak,
     ParameterField,
     RemoveMetadata,
     RemoveObject,
@@ -62,6 +66,107 @@ class Command(ABC):
     @abstractmethod
     def undo(self, ctx: CoreContext) -> None:
         """Revert the command on the core model."""
+
+
+class MovePeakCommand(Command):
+    """Move an existing peak while preserving its identity and parameters."""
+
+    ui_refresh = UiRefresh.ALL
+
+    def __init__(self, peak_id: str, old_region_id: str, new_region_id: str) -> None:
+        self.peak_id = peak_id
+        self.old_region_id = old_region_id
+        self.new_region_id = new_region_id
+
+    @classmethod
+    def from_change(cls, change: BaseChange, ctx: CoreContext) -> "MovePeakCommand":
+        """Capture the source region for undo."""
+        if not isinstance(change, MovePeak):
+            raise TypeError("Expected MovePeak")
+        peak = ctx.query.collection.get_typed(change.peak_id, Peak)
+        assert peak.parent_id is not None
+        return cls(change.peak_id, peak.parent_id, change.region_id)
+
+    def apply(self, ctx: CoreContext) -> None:
+        """Move the peak to its destination."""
+        ctx.component.move_peak(self.peak_id, self.new_region_id)
+
+    def undo(self, ctx: CoreContext) -> None:
+        """Restore the original region."""
+        ctx.component.move_peak(self.peak_id, self.old_region_id)
+
+
+class ChargeCorrectionCommand(Command):
+    """Install complete correction snapshots and restore them on undo."""
+
+    ui_refresh = UiRefresh.FIT
+
+    def __init__(self, after: ApplyChargeCorrection, before: ApplyChargeCorrection) -> None:
+        self.after = after
+        self.before = before
+
+    @classmethod
+    def from_change(cls, change: BaseChange, ctx: CoreContext) -> "ChargeCorrectionCommand":
+        """Capture the original states before any writes."""
+        if not isinstance(change, ApplyChargeCorrection):
+            raise TypeError("Expected ApplyChargeCorrection")
+        spectra = []
+        for state in change.spectra:
+            spectrum = ctx.query.collection.get_typed(state.spectrum_id, Spectrum)
+            spectra.append(
+                ChargeSpectrumState(
+                    spectrum.id_,
+                    spectrum.charge_correction,
+                    spectrum.correction_reference_spectrum_id,
+                    spectrum.correction_reference_peak_id,
+                    spectrum.correction_target,
+                )
+            )
+        parameters = []
+        for state in change.parameters:
+            component = ctx.query.collection.get_typed(state.component_id, Component)
+            param = component.get_param(state.name)
+            parameters.append(
+                ChargeParameterState(
+                    component.id_,
+                    state.name,
+                    param.value,
+                    param.lower,
+                    param.upper,
+                    param.vary,
+                    param.expr,
+                )
+            )
+        return cls(change, ApplyChargeCorrection(tuple(spectra), tuple(parameters)))
+
+    @staticmethod
+    def _install(ctx: CoreContext, change: ApplyChargeCorrection) -> None:
+        for state in change.spectra:
+            ctx.spectrum.set_charge_correction(state.spectrum_id, state.correction)
+            ctx.spectrum.set_correction_reference(
+                state.spectrum_id,
+                state.reference_spectrum_id,
+                state.reference_peak_id,
+                state.target,
+            )
+        for state in change.parameters:
+            ctx.component.set_parameter(
+                state.component_id,
+                state.name,
+                value=state.value,
+                lower=state.lower,
+                upper=state.upper,
+                vary=state.vary,
+                expr=state.expr,
+            )
+
+    def apply(self, ctx: CoreContext) -> None:
+        """Install the prepared state."""
+        self._install(ctx, self.after)
+
+    def undo(self, ctx: CoreContext) -> None:
+        """Restore the previous state."""
+        self._install(ctx, self.before)
 
 
 class SetPostProcessingSeriesCommand(Command):

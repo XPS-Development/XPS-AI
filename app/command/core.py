@@ -8,6 +8,7 @@ with .changes.
 from core.services import CoreContext
 
 from .changes import (
+    ApplyChargeCorrection,
     BaseChange,
     CompositeChange,
     CreateBackground,
@@ -15,6 +16,7 @@ from .changes import (
     CreateRegion,
     CreateSpectrum,
     FullRemoveObject,
+    MovePeak,
     RemoveMetadata,
     RemoveObject,
     RenameComponent,
@@ -28,6 +30,7 @@ from .changes import (
     UpdateRegionSlice,
 )
 from .commands import (
+    ChargeCorrectionCommand,
     Command,
     CompositeCommand,
     CreateBackgroundCommand,
@@ -35,6 +38,7 @@ from .commands import (
     CreateRegionCommand,
     CreateSpectrumCommand,
     FullRemoveObjectCommand,
+    MovePeakCommand,
     RemoveMetadataCommand,
     RemoveObjectCommand,
     RenameComponentCommand,
@@ -253,6 +257,8 @@ def create_default_registry() -> CommandRegistry:
         Registry with all default change-to-command mappings.
     """
     registry = CommandRegistry()
+    registry.register(ApplyChargeCorrection, ChargeCorrectionCommand)
+    registry.register(MovePeak, MovePeakCommand)
     registry.register(UpdateParameter, UpdateParameterCommand)
     registry.register(RenameComponent, RenameComponentCommand)
     registry.register(UpdateRegionSlice, UpdateRegionSliceCommand)

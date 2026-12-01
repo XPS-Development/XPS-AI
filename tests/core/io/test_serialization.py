@@ -22,6 +22,35 @@ from core.objects import Background, Peak, Region, Spectrum
 from core.services import MetadataService
 
 
+def test_corrected_nonuniform_axis_roundtrip(simple_collection):
+    spectrum = next(o for o in simple_collection.objects_index.values() if isinstance(o, Spectrum))
+    spectrum.x = np.arange(len(spectrum.y), dtype=float) ** 2
+    spectrum.charge_correction = -1.25
+    spectrum.correction_reference_spectrum_id = spectrum.id_
+    spectrum.correction_reference_peak_id = "deleted-peak"
+    spectrum.correction_target = 284.8
+    data = serialize(simple_collection)
+    restored = _collection_from_new_result(deserialize(data, mode="new")).get_typed(
+        spectrum.id_, Spectrum
+    )
+    np.testing.assert_array_equal(restored.x, spectrum.x)
+    np.testing.assert_array_equal(restored.working_x, spectrum.x - 1.25)
+    assert restored.correction_reference_peak_id == "deleted-peak"
+    assert restored.correction_target == 284.8
+
+
+@pytest.mark.parametrize("version", ["1.0", "1.2"])
+def test_old_documents_default_to_zero_correction(simple_collection, version):
+    data = serialize(simple_collection)
+    data["version"] = version
+    for obj in data["objects"]:
+        if obj["type"] == "Spectrum":
+            obj.pop("charge_correction")
+    restored = _collection_from_new_result(deserialize(data, mode="new"))
+    spectrum = next(o for o in restored.objects_index.values() if isinstance(o, Spectrum))
+    assert spectrum.charge_correction == 0.0
+
+
 def _collection_from_new_result(result: DeserializeResult) -> CoreCollection:
     """Unpack ``deserialize(..., mode='new')`` result for type checkers."""
     assert isinstance(result, tuple)
@@ -638,3 +667,25 @@ def test_malformed_explicit_axis_is_rejected(axis):
     data["objects"][0]["x"] = axis
     with pytest.raises(ValueError, match="Invalid explicit"):
         deserialize(data, mode="new")
+
+
+@pytest.mark.parametrize(("deviation", "explicit"), [(1e-10, False), (1e-8, True)])
+def test_axis_encoding_respects_absolute_tolerance(simple_collection, deviation, explicit):
+    spectrum = next(o for o in simple_collection.objects_index.values() if isinstance(o, Spectrum))
+    spectrum.x = np.linspace(278, 300, len(spectrum.y))
+    spectrum.x[3] += deviation
+    spectrum.charge_correction = -1.25
+    data = serialize(simple_collection)
+    saved = next(obj for obj in data["objects"] if obj["id"] == spectrum.id_)
+    assert ("x" in saved) is explicit
+    assert saved["x_start"] == spectrum.x[0]
+    assert saved["charge_correction"] == -1.25
+
+    restored = _collection_from_new_result(deserialize(data, mode="new")).get_typed(
+        spectrum.id_, Spectrum
+    )
+    if explicit:
+        np.testing.assert_array_equal(restored.x, spectrum.x)
+    else:
+        np.testing.assert_allclose(restored.x, spectrum.x, atol=1e-9, rtol=0)
+    np.testing.assert_allclose(restored.working_x, spectrum.x - 1.25, atol=1e-9, rtol=0)

@@ -8,8 +8,9 @@ from PySide6.QtCore import QModelIndex, Qt
 from PySide6.QtWidgets import QApplication
 from tests.conftest import seed_hierarchy_metadata
 
+from core.objects import Spectrum
 from ui.controller import ControllerWrapper
-from ui.trees.spectrum_tree import SpectrumTreeModel
+from ui.trees.spectrum_tree import SpectrumTreeModel, SpectrumTreeWidget
 from ui.trees.spectrum_tree_panel import SpectrumTreePanel
 
 
@@ -27,6 +28,51 @@ def _child_labels(model: SpectrumTreeModel, parent_index) -> list[str]:
         model.data(model.index(row, 0, parent_index), Qt.ItemDataRole.DisplayRole)
         for row in range(model.rowCount(parent_index))
     ]
+
+
+def test_component_navigation_reveals_spectrum_hidden_by_search(qapp, simple_collection):
+    source = simple_collection.get_typed("s1", Spectrum)
+    simple_collection.add(Spectrum(source.x, source.y, id_="s2"))
+    controller = ControllerWrapper(collection=simple_collection)
+    panel = SpectrumTreePanel(controller)
+    controller.selectionChanged.connect(panel.on_controller_selection_changed)
+    panel._search_edit.setText("s2")
+    panel.tree.setCurrentIndex(panel.tree.spectrum_index("s2"))
+
+    controller.set_selection("s1", "r1", "p1")
+
+    assert panel._search_edit.text() == ""
+    assert panel.tree.get_selected_spectrum_ids() == ["s1"]
+    assert controller.selected_component_id == "p1"
+    panel.close()
+
+
+def test_calibration_bracket_connects_only_spectra_with_shared_reference(
+    qapp: QApplication, simple_collection
+) -> None:
+    source = simple_collection.get_typed("s1", Spectrum)
+    for sid in ("s2", "s3"):
+        simple_collection.add(Spectrum(source.x, source.y, id_=sid))
+    controller = ControllerWrapper(collection=simple_collection)
+    tree = SpectrumTreeWidget(controller)
+    tree.refresh()
+    controller.propertiesNeedsRefresh.connect(tree.refresh_structure_status)
+    controller.set_selection("s3")
+    controller.apply_charge_correction("p1", -1, ["s1", "s3"])
+    group = tree.model.index(0, 0, tree.model.index(0, 0))
+    rows = [tree.model.index(row, 0, group).internalPointer() for row in range(3)]
+    assert [tree._calibration_rows[id(row)] for row in rows] == [
+        (False, True, True, True),
+        (True, True, False, False),
+        (True, False, True, False),
+    ]
+    assert tree._calibration_tooltip.endswith("/ Peak 1")
+    controller.set_selection("s2")
+    assert not tree._calibration_rows
+    controller.set_selection("s3")
+    controller.undo()
+    assert not tree._calibration_rows
+    tree.close()
 
 
 def test_spectrum_tree_model_builds_file_group_hierarchy(

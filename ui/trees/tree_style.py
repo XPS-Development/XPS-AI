@@ -12,6 +12,7 @@ from PySide6.QtGui import QColor, QMouseEvent, QPainter
 from PySide6.QtWidgets import QStyle, QStyleOptionViewItem, QTreeView, QWidget
 
 from .. import theme
+from .name_id_delegate import NameWithIdDelegate
 
 _ROW_INSET_X = 4
 _ROW_INSET_Y = 1
@@ -187,3 +188,11 @@ def apply_editor_tree_style(
         for widget in (view, view.header()):
             style.unpolish(widget)
             style.polish(widget)
+
+
+def configure_picker_tree(view: QTreeView) -> None:
+    """Apply the shared spectrum and component picker presentation."""
+    view.setItemDelegate(NameWithIdDelegate(view, swatch_size=6))
+    view.setHeaderHidden(True)
+    view.setSelectionMode(QTreeView.SelectionMode.SingleSelection)
+    apply_editor_tree_style(view, row_separators=False)

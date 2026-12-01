@@ -22,6 +22,38 @@ ParameterField = Literal["name", "value", "lower", "upper", "vary", "expr"]
 
 
 @dataclass(frozen=True)
+class ChargeSpectrumState:
+    """Complete correction state for one spectrum."""
+
+    spectrum_id: str
+    correction: float
+    reference_spectrum_id: str | None
+    reference_peak_id: str | None
+    target: float | None
+
+
+@dataclass(frozen=True)
+class ChargeParameterState:
+    """Complete movable parameter state used by correction undo and redo."""
+
+    component_id: str
+    name: str
+    value: float
+    lower: float
+    upper: float
+    vary: bool
+    expr: str | None
+
+
+@dataclass(frozen=True)
+class ApplyChargeCorrection:
+    """Install already validated correction and parameter snapshots atomically."""
+
+    spectra: tuple[ChargeSpectrumState, ...]
+    parameters: tuple[ChargeParameterState, ...]
+
+
+@dataclass(frozen=True)
 class UpdateParameter:
     """
     Change to a single attribute of a component's runtime parameter.
@@ -46,6 +78,14 @@ class RenameComponent:
 
     component_id: str
     new_name: str | None
+
+
+@dataclass(frozen=True)
+class MovePeak:
+    """Move a peak to another region without discarding its parameters."""
+
+    peak_id: str
+    region_id: str
 
 
 @dataclass(frozen=True)
@@ -233,7 +273,9 @@ class SetAnalyticalTable:
 
 
 BaseChange = (
-    UpdateParameter
+    ApplyChargeCorrection
+    | UpdateParameter
+    | MovePeak
     | RenameComponent
     | UpdateRegionSlice
     | RemoveObject

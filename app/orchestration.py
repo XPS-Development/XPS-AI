@@ -54,6 +54,12 @@ from .usecases import (
 )
 from .usecases.analysis import FitScopePreview
 from .usecases.analytical_tables import AnalyticalTableUseCases
+from .usecases.charge_correction import (
+    ChargeCorrectionPreview,
+    ChargeCorrectionUseCases,
+    ChargeReferenceOption,
+    ChargeSpectrumOption,
+)
 
 
 class AppOrchestrator:
@@ -102,6 +108,7 @@ class AppOrchestrator:
         self._editing = EditingUseCases(self._query, params)
         self._copy = CopyDecompositionUseCases(self._query)
         self._analysis = AnalysisUseCases(self._query, self._nn, self._optimization, params)
+        self._charge_correction = ChargeCorrectionUseCases(self.__ctx)
         self._hierarchy = HierarchyUseCases(self._query)
         self._post_processing = PostProcessingUseCases(self._query)
         self._tables = AnalyticalTableUseCases(self._query)
@@ -220,6 +227,45 @@ class AppOrchestrator:
         """
         cmd = self._executor.execute(change)
         self._pending_ui_refresh |= cmd.combined_ui_refresh()
+
+    def preview_charge_correction(
+        self,
+        peak_id: str,
+        target: float,
+        spectrum_ids: Sequence[str],
+    ) -> ChargeCorrectionPreview:
+        """Calculate and validate the requested correction without changing the document."""
+        return self._charge_correction.preview(
+            peak_id,
+            target,
+            spectrum_ids,
+        )
+
+    def charge_correction_options(
+        self,
+    ) -> tuple[tuple[ChargeSpectrumOption, ...], tuple[ChargeReferenceOption, ...]]:
+        """Return spectra and reference peaks available to the correction dialog."""
+        return self._charge_correction.options()
+
+    def apply_charge_correction(
+        self,
+        peak_id: str,
+        target: float,
+        spectrum_ids: Sequence[str],
+        fix_reference: bool = True,
+    ) -> None:
+        """Revalidate and apply a correction as one undoable command."""
+        change = self._charge_correction.apply(
+            peak_id,
+            target,
+            spectrum_ids,
+            fix_reference=fix_reference,
+        )
+        self.execute(change)
+
+    def reset_charge_correction(self, spectrum_ids: Sequence[str]) -> None:
+        """Undo accumulated corrections on the selected spectra."""
+        self.execute(self._charge_correction.reset(spectrum_ids))
 
     def execute_optional(self, change: BaseChange | None) -> None:
         """Execute ``change`` when it is not ``None``; otherwise no-op."""

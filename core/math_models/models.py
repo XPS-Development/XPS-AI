@@ -47,6 +47,8 @@ class PseudoVoigtPeakModel(BasePeakModel):
     """Pseudo-Voigt peak: linear mix of Gaussian and Lorentzian profiles."""
 
     name: ClassVar[str] = "pseudo-voigt"
+    absolute_energy_parameters: ClassVar[tuple[str, ...]] = ("cen",)
+    reference_position_parameter: ClassVar[str | None] = "cen"
     parameter_schema: ClassVar[tuple[ParameterSpec, ...]] = (
         ParameterSpec(name="amp", default=1, lower=0),
         ParameterSpec(name="cen", default=0),
@@ -123,6 +125,8 @@ class AsymPseudoVoigtPeakModel(BasePeakModel):
     """Pseudo-Voigt skewed by a log warp of the energy axis."""
 
     name: ClassVar[str] = "asym-pseudo-voigt"
+    absolute_energy_parameters: ClassVar[tuple[str, ...]] = ("cen",)
+    reference_position_parameter: ClassVar[str | None] = "cen"
     parameter_schema: ClassVar[tuple[ParameterSpec, ...]] = (
         ParameterSpec(name="amp", default=1, lower=0),
         ParameterSpec(name="cen", default=0),
@@ -178,6 +182,8 @@ class TailPseudoVoigtPeakModel(BasePeakModel):
     """Pseudo-Voigt with an exponential tail toward higher x."""
 
     name: ClassVar[str] = "tail-pseudo-voigt"
+    absolute_energy_parameters: ClassVar[tuple[str, ...]] = ("cen",)
+    reference_position_parameter: ClassVar[str | None] = "cen"
     parameter_schema: ClassVar[tuple[ParameterSpec, ...]] = (
         ParameterSpec(name="amp", default=1, lower=0),
         ParameterSpec(name="cen", default=0),
@@ -263,6 +269,8 @@ class ConstantBackgroundModel(BaseBackgroundModel):
     """Constant (flat) background."""
 
     name: ClassVar[str] = "constant"
+    absolute_energy_parameters: ClassVar[tuple[str, ...]] = ()
+    reference_position_parameter: ClassVar[str | None] = None
     parameter_schema: ClassVar[tuple[ParameterSpec, ...]] = (
         ParameterSpec("const", 0.0, vary=False),
     )
@@ -302,6 +310,8 @@ class LinearBackgroundModel(BaseBackgroundModel):
     """Linear background between endpoint intensities ``i1`` and ``i2``."""
 
     name: ClassVar[str] = "linear"
+    absolute_energy_parameters: ClassVar[tuple[str, ...]] = ()
+    reference_position_parameter: ClassVar[str | None] = None
     parameter_schema: ClassVar[tuple[ParameterSpec, ...]] = (
         ParameterSpec("i1", 0.0, vary=False),
         ParameterSpec("i2", 0.0),
@@ -342,6 +352,8 @@ class ShirleyBackgroundModel(BaseBackgroundModel):
     """Iterative Shirley background using endpoint intensities ``i1`` and ``i2``."""
 
     name: ClassVar[str] = "shirley"
+    absolute_energy_parameters: ClassVar[tuple[str, ...]] = ()
+    reference_position_parameter: ClassVar[str | None] = None
     parameter_schema: ClassVar[tuple[ParameterSpec, ...]] = (
         ParameterSpec("i1", 0.0, vary=False),
         ParameterSpec("i2", 0.0, vary=False),

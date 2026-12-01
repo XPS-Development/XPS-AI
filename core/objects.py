@@ -579,7 +579,17 @@ class Spectrum:
     id_: str = field(default_factory=lambda: f"s{uuid4().hex}")
     parent_id: str | None = None
 
+    charge_correction: float = 0.0
+    correction_reference_spectrum_id: str | None = None
+    correction_reference_peak_id: str | None = None
+    correction_target: float | None = None
+
     norm_ctx: NormalizationContext = field(init=False)
+
+    @property
+    def working_x(self) -> NDArray:
+        """Return the measured energy axis with its accumulated correction."""
+        return self.x + self.charge_correction
 
     def __post_init__(self) -> None:
         """Validate arrays, build the normalization context, and assign an id."""
@@ -589,6 +599,10 @@ class Spectrum:
         # by `default_factory`.
 
     def _validate(self) -> None:
+        if not np.isfinite(self.charge_correction):
+            raise ValueError("Charge correction must be finite")
+        if self.correction_target is not None and not np.isfinite(self.correction_target):
+            raise ValueError("Correction target must be finite")
         if not isinstance(self.x, np.ndarray) or not isinstance(self.y, np.ndarray):
             raise TypeError("x and y must be numpy arrays")
         if self.x.ndim != 1 or self.y.ndim != 1:

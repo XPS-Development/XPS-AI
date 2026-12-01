@@ -57,3 +57,11 @@ def test_remove_spectrum_removes_object(srv, spectrum_id):
     assert isinstance(removed_objects[0], Spectrum)
     assert removed_objects[0].id_ == spectrum_id
     assert spectrum_id not in srv.collection.objects_index
+
+
+def test_replace_data_requires_reset_when_corrected_spectrum_has_regions(srv, spectrum_id):
+    spectrum = srv.collection.get_typed(spectrum_id, Spectrum)
+    srv.set_charge_correction(spectrum_id, -1)
+    with pytest.raises(ValueError, match="Reset charge correction"):
+        srv.replace_data(spectrum_id, spectrum.x + 2, spectrum.y)
+    assert spectrum.charge_correction == -1

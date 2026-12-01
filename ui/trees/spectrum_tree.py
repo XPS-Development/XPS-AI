@@ -3,9 +3,27 @@
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
-from PySide6.QtCore import QAbstractItemModel, QModelIndex, QPersistentModelIndex, QPoint, Qt
-from PySide6.QtWidgets import QApplication, QInputDialog, QMenu, QTreeView, QWidget
+from PySide6.QtCore import (
+    QAbstractItemModel,
+    QEvent,
+    QModelIndex,
+    QPersistentModelIndex,
+    QPoint,
+    Qt,
+)
+from PySide6.QtGui import QColor, QHelpEvent, QPainter
+from PySide6.QtWidgets import (
+    QApplication,
+    QInputDialog,
+    QMenu,
+    QMessageBox,
+    QStyleOptionViewItem,
+    QToolTip,
+    QTreeView,
+    QWidget,
+)
 
+from .. import theme
 from ..controller import ControllerWrapper
 from ..dialogs.export_options_dialog import export_peaks, export_spectra
 from .grouping import (
@@ -13,6 +31,7 @@ from .grouping import (
     STATUS_COLORS,
     collect_spectrum_ids,
     iter_spectrum_groups,
+    peak_label,
     structure_status,
 )
 from .name_id_delegate import (
@@ -25,6 +44,24 @@ from .tree_search import make_search_text
 from .tree_style import EditorTreeView, apply_editor_tree_style
 
 _DEFAULT_INDEX = QModelIndex()
+_CALIBRATION_GUTTER = 72
+
+
+class SpectrumTreeDelegate(NameWithIdDelegate):
+    """Reserve a narrow lane for the calibration bracket."""
+
+    def paint(
+        self,
+        painter: QPainter,
+        option: QStyleOptionViewItem,
+        index: QModelIndex | QPersistentModelIndex,
+    ) -> None:
+        """Keep spectrum labels clear of the active bracket."""
+        view = self.parent()
+        if isinstance(view, SpectrumTreeWidget) and view._calibration_rows:
+            option = QStyleOptionViewItem(option)
+            option.rect = option.rect.adjusted(0, 0, -_CALIBRATION_GUTTER, 0)
+        super().paint(painter, option, index)
 
 
 @dataclass
@@ -277,9 +314,12 @@ class SpectrumTreeWidget(EditorTreeView):
         super().__init__(parent)
         self._controller = controller
         self._applied_default_expand = False
+        self._syncing_selection = False
+        self._calibration_rows: dict[int, tuple[bool, bool, bool, bool]] = {}
+        self._calibration_tooltip = ""
         self._model = SpectrumTreeModel(controller, self)
         self.setModel(self._model)
-        self.setItemDelegate(NameWithIdDelegate(self, swatch_size=6))
+        self.setItemDelegate(SpectrumTreeDelegate(self, swatch_size=6))
         self.setHeaderHidden(True)
         self.setSelectionMode(QTreeView.SelectionMode.ExtendedSelection)
         apply_editor_tree_style(self, row_separators=False)
@@ -289,6 +329,9 @@ class SpectrumTreeWidget(EditorTreeView):
 
         selection_model = self.selectionModel()
         selection_model.selectionChanged.connect(self._on_selection_changed)
+        controller.selectionChanged.connect(self._refresh_calibration_bracket)
+        self.expanded.connect(self._refresh_calibration_bracket)
+        self.collapsed.connect(self._refresh_calibration_bracket)
 
     @property
     def model(self) -> SpectrumTreeModel:
@@ -305,6 +348,7 @@ class SpectrumTreeWidget(EditorTreeView):
         elif not self._applied_default_expand:
             self.expandAll()
             self._applied_default_expand = True
+        self._refresh_calibration_bracket()
 
     def refresh_structure_status(self) -> None:
         """
@@ -314,6 +358,99 @@ class SpectrumTreeWidget(EditorTreeView):
         immediately even though those commands do not emit hierarchy refresh.
         """
         self._emit_structure_status_changed(QModelIndex())
+        self._refresh_calibration_bracket()
+
+    def _refresh_calibration_bracket(self, *_args: object) -> None:
+        self._calibration_rows.clear()
+        self._calibration_tooltip = ""
+        selected = self._controller.selected_spectrum_id
+        if selected is not None:
+            spectra, references = self._controller.charge_correction_options()
+            current = next((s for s in spectra if s.id_ == selected), None)
+            peak_id = current.reference_peak_id if current is not None else None
+            if peak_id is None:
+                source_peaks = {ref.peak_id for ref in references if ref.spectrum_id == selected}
+                used = {s.reference_peak_id for s in spectra} & source_peaks
+                if len(used) == 1:
+                    peak_id = next(iter(used))
+            reference = next((ref for ref in references if ref.peak_id == peak_id), None)
+            if reference is not None:
+                linked = {s.id_ for s in spectra if s.reference_peak_id == peak_id}
+                linked.add(reference.spectrum_id)
+                rows: list[SpectrumTreeItem] = []
+
+                def collect(parent: QModelIndex) -> None:
+                    for row in range(self._model.rowCount(parent)):
+                        index = self._model.index(row, 0, parent)
+                        item = self._model.item_from_index(index)
+                        if item is not None:
+                            rows.append(item)
+                        if self.isExpanded(index):
+                            collect(index)
+
+                collect(QModelIndex())
+                endpoints = [i for i, item in enumerate(rows) if item.spectrum_id in linked]
+                if len(endpoints) >= 2:
+                    first, last = endpoints[0], endpoints[-1]
+                    for i in range(first, last + 1):
+                        row_item = rows[i]
+                        self._calibration_rows[id(row_item)] = (
+                            i > first,
+                            i < last,
+                            row_item.spectrum_id in linked,
+                            row_item.spectrum_id == reference.spectrum_id,
+                        )
+                    query = self._controller.query
+                    peak = query.get_component_dto(reference.peak_id)
+                    number = query.get_peaks_ids(reference.region_id).index(reference.peak_id) + 1
+                    source = next(s.name for s in spectra if s.id_ == reference.spectrum_id)
+                    self._calibration_tooltip = (
+                        f"Shared reference: {source} / {peak_label(peak.name, number)}"
+                    )
+        self.viewport().update()
+
+    def drawRow(
+        self,
+        painter: QPainter,
+        option: QStyleOptionViewItem,
+        index: QModelIndex | QPersistentModelIndex,
+    ) -> None:
+        """Draw a continuous bracket, with branches only on related spectra."""
+        super().drawRow(painter, option, index)
+        state = self._calibration_rows.get(id(index.internalPointer()))
+        if state is None:
+            return
+        above, below, linked, reference = state
+        x = self.viewport().width() - 10
+        y = option.rect.center().y()
+        painter.save()
+        painter.setPen(QColor(theme.TEXT_MUTED))
+        painter.drawLine(
+            x, option.rect.top() if above else y, x, option.rect.bottom() + 1 if below else y
+        )
+        if linked:
+            painter.drawLine(x - 9, y, x, y)
+        if reference:
+            rect = option.rect
+            painter.drawText(
+                x - 62,
+                rect.y(),
+                49,
+                rect.height(),
+                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                "Ref.",
+            )
+        painter.restore()
+
+    def viewportEvent(self, event: QEvent) -> bool:
+        """Describe the shared reference on linked spectrum rows."""
+        if isinstance(event, QHelpEvent):
+            index = self.indexAt(event.pos())
+            state = self._calibration_rows.get(id(index.internalPointer()))
+            if state is not None and state[2]:
+                QToolTip.showText(event.globalPos(), self._calibration_tooltip, self)
+                return True
+        return super().viewportEvent(event)
 
     def _emit_structure_status_changed(self, parent: QModelIndex) -> None:
         """Emit dataChanged for ComponentColorRole under ``parent``."""
@@ -457,6 +594,35 @@ class SpectrumTreeWidget(EditorTreeView):
             return None
         return spectrum_ids[0]
 
+    def spectrum_index(self, spectrum_id: str) -> QModelIndex:
+        """Find the tree row for a spectrum, including under collapsed groups."""
+
+        def find(parent: QModelIndex) -> QModelIndex:
+            for row in range(self._model.rowCount(parent)):
+                index = self._model.index(row, 0, parent)
+                item = self._model.item_from_index(index)
+                if item is not None and item.spectrum_id == spectrum_id:
+                    return index
+                child = find(index)
+                if child.isValid():
+                    return child
+            return QModelIndex()
+
+        return find(QModelIndex())
+
+    def select_spectrum_index(self, index: QModelIndex) -> None:
+        """Reveal and select a spectrum without overwriting its component selection."""
+        parent = index.parent()
+        while parent.isValid():
+            self.expand(parent)
+            parent = parent.parent()
+        self._syncing_selection = True
+        try:
+            self.setCurrentIndex(index)
+            self.scrollTo(index)
+        finally:
+            self._syncing_selection = False
+
     # ------------------------------------------------------------------
     # Slots
     # ------------------------------------------------------------------
@@ -473,6 +639,8 @@ class SpectrumTreeWidget(EditorTreeView):
             No longer selected indexes (unused).
         """
         del _selected, _deselected
+        if self._syncing_selection:
+            return
 
         # Preserve single-spectrum semantics for the rest of the UI by
         # forwarding only the primary spectrum from the current (possibly
@@ -505,6 +673,9 @@ class SpectrumTreeWidget(EditorTreeView):
             delete_action = menu.addAction("Delete spectrum")
             delete_action.triggered.connect(lambda: self._handle_delete(item))
             if item.spectrum_id is not None:
+                spectrum_id = item.spectrum_id
+                reset_action = menu.addAction("Reset charge correction for selected spectra")
+                reset_action.triggered.connect(lambda: self._reset_charge_correction(spectrum_id))
                 copy_id_action = menu.addAction("Copy spectrum ID")
                 copy_id_action.triggered.connect(lambda: self._handle_copy_id(item))
                 export_menu = menu.addMenu("Export...")
@@ -554,6 +725,15 @@ class SpectrumTreeWidget(EditorTreeView):
             return
 
         menu.popup(self.viewport().mapToGlobal(pos))
+
+    def _reset_charge_correction(self, spectrum_id: str) -> None:
+        ids = self.get_selected_spectrum_ids()
+        if spectrum_id not in ids:
+            ids = [spectrum_id]
+        try:
+            self._controller.reset_charge_correction(ids)
+        except (ValueError, KeyError) as exc:
+            QMessageBox.warning(self, "Charge correction", str(exc))
 
     def _handle_rename(self, item: SpectrumTreeItem) -> None:
         """

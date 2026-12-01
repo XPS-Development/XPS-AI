@@ -46,16 +46,16 @@ from ..trees.grouping import (
     STATUS_COLORS,
     collect_spectrum_ids,
     iter_spectrum_groups,
+    peak_label,
     structure_status,
 )
 from ..trees.name_id_delegate import (
     ComponentColorRole,
-    NameWithIdDelegate,
     ObjectIdPrefixRole,
     ObjectIdRole,
 )
 from ..trees.tree_search import make_search_text, matches_search
-from ..trees.tree_style import EditorTreeView, apply_editor_tree_style
+from ..trees.tree_style import EditorTreeView, configure_picker_tree
 
 if TYPE_CHECKING:
     from ..controller import ControllerWrapper
@@ -176,14 +176,14 @@ class ExprPickerModel(QAbstractItemModel):
                             query.get_peaks_ids(region_id), start=1
                         ):
                             peak_dto = query.get_component_dto(peak_id)
-                            peak_label = peak_dto.name or f"Peak {peak_index}"
+                            display_name = peak_label(peak_dto.name, peak_index)
                             region_item.append_child(
                                 ExprPickerItem(
-                                    label=peak_label,
+                                    label=display_name,
                                     kind="component",
                                     object_id=peak_id,
                                     component_kind="peak",
-                                    search_text=make_search_text(peak_label, peak_id),
+                                    search_text=make_search_text(display_name, peak_id),
                                 )
                             )
                             self._component_ids.append(peak_id)
@@ -378,10 +378,7 @@ class ExprEditorPopup(QFrame):
         self._model = ExprPickerModel(controller, self)
         self._tree = EditorTreeView(self)
         self._tree.setModel(self._model)
-        self._tree.setItemDelegate(NameWithIdDelegate(self._tree, swatch_size=6))
-        self._tree.setHeaderHidden(True)
-        self._tree.setSelectionMode(EditorTreeView.SelectionMode.SingleSelection)
-        apply_editor_tree_style(self._tree, row_separators=False)
+        configure_picker_tree(self._tree)
         self._tree.setMinimumHeight(220)
         self._tree.clicked.connect(self._on_tree_clicked)
 

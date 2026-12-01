@@ -316,6 +316,9 @@ class MainWindow(QMainWindow):
         self._controller.selectionChanged.connect(self._on_selection_changed, queued)
 
         if self._spectrum_tree_panel is not None:
+            self._controller.selectionChanged.connect(
+                self._spectrum_tree_panel.on_controller_selection_changed
+            )
             self._controller.spectrumHierarchyChanged.connect(
                 self._spectrum_tree_panel.refresh, queued
             )

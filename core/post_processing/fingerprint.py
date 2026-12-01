@@ -56,7 +56,11 @@ def input_fingerprint(collection: CoreCollection, series: PostProcessingSeries) 
                 if isinstance(component, Component)
             ]
             regions.append((region.id_, region.slice_.start, region.slice_.stop, components))
-        spectra.append((spectrum_id, regions))
+        if spectrum.charge_correction == 0.0:
+            # Preserve fingerprints of existing projects with uncorrected axes.
+            spectra.append((spectrum_id, regions))
+        else:
+            spectra.append((spectrum_id, spectrum.charge_correction, regions))
     payload = (spectra, asdict(series.settings), asdict(series.constraints))
     # Existing document JSON supports infinite parameter bounds. Their canonical
     # spelling here is deterministic and is never used as a numerical input.

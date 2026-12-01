@@ -18,7 +18,7 @@ from app.command.changes import (
     CreateBackground,
     CreatePeak,
     CreateRegion,
-    RemoveObject,
+    MovePeak,
     RenameComponent,
     ReplaceBackgroundModel,
     ReplacePeakModel,
@@ -164,7 +164,7 @@ class EditingUseCases:
 
         The left piece keeps ``region_id`` with slice ``[start, index)``. A new
         region owns ``[index, stop)``. Peaks with ``cen < x[index]`` stay on the
-        left; the rest are re-created under the right region with the same ids.
+        left; the rest move to the right region with their parameters intact.
         An existing background is re-guessed on the left (when automatic methods
         are on) and duplicated onto the right with fresh intensities.
 
@@ -231,20 +231,13 @@ class EditingUseCases:
 
         for peak_id in self._query.get_peaks_ids(region_id):
             peak_dto = self._query.get_component_dto(peak_id, normalized=False)
-            cen = peak_dto.parameters["cen"].value
+            position_name = peak_dto.model.reference_position_parameter
+            if position_name is None:
+                raise ValueError(f"Peak {peak_id} has no position for splitting")
+            cen = peak_dto.parameters[position_name].value
             if cen < split_x:
                 continue
-            parameters = {name: param.value for name, param in peak_dto.parameters.items()}
-            changes.append(RemoveObject(obj_id=peak_id))
-            changes.append(
-                CreatePeak(
-                    region_id=right_region_id,
-                    model_name=peak_dto.model.name,
-                    parameters=parameters,
-                    peak_id=peak_id,
-                    name=peak_dto.name,
-                )
-            )
+            changes.append(MovePeak(peak_id=peak_id, region_id=right_region_id))
 
         return CompositeChange(changes=changes)
 

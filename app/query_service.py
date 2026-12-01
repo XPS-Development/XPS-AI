@@ -19,7 +19,11 @@ from core.post_processing.labels import trend_label
 from core.post_processing.tables import TableView, build_table, build_trend_tables
 
 from .dto_service import DTOService
-from .post_processing import METRIC_OPERATIONS, MetricOperationOption, project_series
+from .post_processing import (
+    METRIC_OPERATIONS,
+    MetricOperationOption,
+    project_series,
+)
 
 if TYPE_CHECKING:
     from core.dto import (

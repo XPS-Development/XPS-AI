@@ -34,12 +34,12 @@ __all__ = [
 def _component_fully_fixed(cmp: ComponentDTO) -> bool:
     """Return True if every parameter has ``vary=False``.
 
-    Lmfit holds values fixed; expr is ignored for vary.
-    Such components are subtracted from region ``y`` and omitted from the fit.
+    Expression-driven components must remain in the fit even if all their
+    variation flags are false, because their values can still change.
     """
     if not cmp.parameters:
         return False
-    return not any(p.vary for p in cmp.parameters.values())
+    return not any(p.vary or p.expr for p in cmp.parameters.values())
 
 
 @dataclass(frozen=True)
@@ -95,13 +95,28 @@ def build_contexts(
     """
     contexts: list[OptimizationContext] = []
 
+    all_components = [cmp for _, components in region_reprs for cmp in components]
+    names = {cmp.id_: set(cmp.parameters) for cmp in all_components}
+    referenced_ids: set[str] = set()
+    for cmp in all_components:
+        for pname, parameter in cmp.parameters.items():
+            if parameter.expr:
+                parsed = parse_parameter_expression(
+                    parameter.expr,
+                    owner_component_id=cmp.id_,
+                    parameter_name=pname,
+                    known_component_ids=names,
+                    parameter_names_by_component=names,
+                )
+                referenced_ids.update(ref.component_id for ref in parsed.references)
+
     for region, components in region_reprs:
         measured = np.asarray(region.y, dtype=float).copy()
         y = measured.copy()
         cmps_to_opt: list[ComponentDTO] = []
 
         for cmp in components:
-            if _component_fully_fixed(cmp):
+            if _component_fully_fixed(cmp) and cmp.id_ not in referenced_ids:
                 y -= component_y(cmp, region.x, region.y)
             else:
                 cmps_to_opt.append(cmp)

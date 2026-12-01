@@ -1,5 +1,6 @@
 """Core services for querying, mutating, and evaluating domain objects."""
 
+import math
 from dataclasses import asdict, dataclass
 from typing import Literal, TypeVar, overload
 
@@ -308,8 +309,33 @@ class SpectrumService(BaseCoreService):
     This includes creation, data replacement, and removal of spectra.
     """
 
+    def set_charge_correction(self, spectrum_id: str, correction: float) -> None:
+        """Set the finite accumulated energy correction for a spectrum."""
+        if not math.isfinite(correction):
+            raise ValueError("Charge correction must be finite")
+        self._get_typed(spectrum_id, Spectrum).charge_correction = correction
+
+    def set_correction_reference(
+        self,
+        spectrum_id: str,
+        reference_spectrum_id: str | None,
+        reference_peak_id: str | None,
+        target: float | None,
+    ) -> None:
+        """Set the stable reference identifiers and target for the last correction."""
+        if target is not None and not math.isfinite(target):
+            raise ValueError("Correction target must be finite")
+        spectrum = self._get_typed(spectrum_id, Spectrum)
+        spectrum.correction_reference_spectrum_id = reference_spectrum_id
+        spectrum.correction_reference_peak_id = reference_peak_id
+        spectrum.correction_target = target
+
     @staticmethod
-    def _create_spectrum_obj(x: NDArray, y: NDArray, spectrum_id: str | None = None) -> Spectrum:
+    def _create_spectrum_obj(
+        x: NDArray,
+        y: NDArray,
+        spectrum_id: str | None = None,
+    ) -> Spectrum:
         """Create a new spectrum object."""
         if spectrum_id is None:
             return Spectrum(x=x, y=y)
@@ -359,8 +385,14 @@ class SpectrumService(BaseCoreService):
             New y-axis data.
         """
         spectrum = self._get_typed(spectrum_id, Spectrum)
+        if spectrum.charge_correction and self.collection.get_children(spectrum_id):
+            raise ValueError("Reset charge correction before replacing data with a decomposition")
         spectrum.x = x
         spectrum.y = y
+        spectrum.charge_correction = 0.0
+        spectrum.correction_reference_spectrum_id = None
+        spectrum.correction_reference_peak_id = None
+        spectrum.correction_target = None
         spectrum.norm_ctx = NormalizationContext.from_array(y)
 
 
@@ -393,7 +425,7 @@ class RegionService(BaseCoreService):
         if value is None:
             return None
 
-        return find_closest_index(value, self._get_typed(spectrum_id, Spectrum).x)
+        return find_closest_index(value, self._get_typed(spectrum_id, Spectrum).working_x)
 
     def _check_slice(
         self,
@@ -530,8 +562,8 @@ class RegionService(BaseCoreService):
         assert region.parent_id is not None
         spectrum = self._get_typed(region.parent_id, Spectrum)
         if mode == "value":
-            start_val = spectrum.x[region.slice_.start]
-            stop_val = spectrum.x[region.slice_.stop - 1]
+            start_val = spectrum.working_x[region.slice_.start]
+            stop_val = spectrum.working_x[region.slice_.stop - 1]
             return (float(start_val), float(stop_val))
 
         return (int(region.slice_.start), int(region.slice_.stop))
@@ -600,7 +632,7 @@ class DataQueryService(BaseCoreService):
         else:
             y = spectrum.y
 
-        x = spectrum.x.view()
+        x = spectrum.working_x
         y = y.view()
 
         return x, y
@@ -645,6 +677,16 @@ class ComponentService(BaseCoreService):
     """
 
     DEFAULT_NORMALIZATION_FIELDS = ("value", "lower", "upper")
+
+    def move_peak(self, peak_id: str, region_id: str) -> None:
+        """Move a peak between regions within the same spectrum."""
+        peak = self._get_typed(peak_id, Peak)
+        assert peak.parent_id is not None
+        source = self._get_typed(peak.parent_id, Region)
+        target = self._get_typed(region_id, Region)
+        if source.parent_id != target.parent_id:
+            raise ValueError("A peak can only move within the same spectrum")
+        peak.parent_id = region_id
 
     @staticmethod
     def _create_component_obj(

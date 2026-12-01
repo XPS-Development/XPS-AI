@@ -171,6 +171,9 @@ def apply_safe_execution_to_class(
         "peek_undo_command",
         "peek_redo_command",
         "consume_pending_ui_refresh",
+        "preview_charge_correction",
+        "apply_charge_correction",
+        "reset_charge_correction",
     ),
 ) -> _C:
     """

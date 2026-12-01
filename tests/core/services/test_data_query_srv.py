@@ -1,7 +1,8 @@
 import numpy as np
 import pytest
 
-from core.services import DataQueryService
+from core.objects import Region, Spectrum
+from core.services import DataQueryService, RegionService, SpectrumService
 
 
 @pytest.fixture
@@ -58,3 +59,25 @@ def test_get_region_data_normalized(srv, region_id):
 
     assert np.allclose(x_raw, x_norm)
     assert not np.allclose(y_raw, y_norm)
+
+
+def test_corrected_axis_and_region_use_raw_indices(simple_collection, spectrum_id, region_id):
+    spectrum = simple_collection.get_typed(spectrum_id, Spectrum)
+    region = simple_collection.get_typed(region_id, Region)
+    raw = spectrum.x.copy()
+    SpectrumService(simple_collection).set_charge_correction(spectrum_id, -1.25)
+    query = DataQueryService(simple_collection)
+    x, _ = query.get_spectrum_data(spectrum_id)
+    region_x, _ = query.get_region_data(region_id)
+    np.testing.assert_array_equal(spectrum.x, raw)
+    np.testing.assert_allclose(x, raw - 1.25)
+    np.testing.assert_allclose(region_x, (raw - 1.25)[region.slice_])
+    assert RegionService(simple_collection).get_slice(region_id, mode="value") == (
+        region_x[0],
+        region_x[-1],
+    )
+
+
+def test_correction_rejects_nonfinite_value(simple_collection, spectrum_id):
+    with pytest.raises(ValueError, match="finite"):
+        SpectrumService(simple_collection).set_charge_correction(spectrum_id, float("nan"))

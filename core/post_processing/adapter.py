@@ -28,9 +28,14 @@ def step_from_components(spectrum_id: str, components: Iterable[ComponentDTO]) -
             raise ValueError(f"Component {component.id_} has no source region")
         reason = None
         parameters = {name: param.value for name, param in component.parameters.items()}
+        position_name = component.model.reference_position_parameter
         if component.kind == "background":
             reason = "background"
-        elif "cen" not in parameters or not isfinite(parameters["cen"]):
+        elif (
+            position_name is None
+            or position_name not in parameters
+            or not isfinite(parameters[position_name])
+        ):
             reason = "missing_or_invalid_position"
         elif any(spec.name not in parameters for spec in component.model.parameter_schema):
             reason = "missing_model_parameter"
@@ -41,6 +46,7 @@ def step_from_components(spectrum_id: str, components: Iterable[ComponentDTO]) -
         if reason:
             excluded.append(ExcludedComponent(component.id_, region_id, reason))
             continue
+        assert position_name is not None
         try:
             area = peak_area(component)
         except (ValueError, ArithmeticError):
@@ -55,7 +61,7 @@ def step_from_components(spectrum_id: str, components: Iterable[ComponentDTO]) -
                 component_id=component.id_,
                 region_id=region_id,
                 model_name=component.model.name,
-                position=parameters["cen"],
+                position=parameters[position_name],
                 area=area,
                 sig=sig,
                 shape_gl=parameters.get("frac"),
