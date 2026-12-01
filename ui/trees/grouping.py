@@ -209,3 +209,8 @@ def structure_status(
                 best = status
         return best
     return "empty"
+
+
+def peak_label(name: str | None, index: int) -> str:
+    """Return the displayed peak name within its region."""
+    return name or f"Peak {index}"

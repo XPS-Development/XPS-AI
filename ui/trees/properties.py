@@ -23,8 +23,10 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLineEdit,
     QMenu,
+    QPushButton,
     QStyle,
     QStyledItemDelegate,
+    QStyleOptionButton,
     QStyleOptionViewItem,
     QTreeView,
     QWidget,
@@ -37,10 +39,11 @@ from .. import theme
 from ..assets import icon_path
 from ..component_colors import ID_SUFFIX_HEX, color_for_component
 from ..controller import ControllerWrapper
+from ..dialogs.charge_correction_dialog import ChargeCorrectionDialog
 from ..dialogs.expr_editor_popup import ExprEditorPopup
 from ..dialogs.optimize_confirm import confirm_and_optimize
 from .context_menus import attach_region_context_actions, attach_spectrum_context_actions
-from .grouping import ID_DISPLAY_CHARS
+from .grouping import ID_DISPLAY_CHARS, peak_label
 from .name_id_delegate import (
     ComponentColorRole,
     NameWithIdDelegate,
@@ -65,7 +68,6 @@ class ItemKind(Enum):
     """Kind of node in the properties tree."""
 
     ROOT = "root"
-    SPECTRUM_INFO = "spectrum_info"
     REGION = "region"
     REGION_SLICE = "region_slice"
     COMPONENT = "component"
@@ -138,6 +140,7 @@ class PropertyItem:
     region_id: str | None = None
     component_id: str | None = None
     parameter_name: str | None = None
+    charge_reference: bool = False
     component_kind: Literal["peak", "background"] | None = None
     object_id: str | None = None
     stored_name: str | None = None
@@ -337,8 +340,6 @@ class PropertiesModel(QAbstractItemModel):
                 return item.name
             if item.kind == ItemKind.ACTION_ROW:
                 return None
-            if item.kind == ItemKind.SPECTRUM_INFO and col == 1:
-                return _format_value(item.value)
             if item.kind == ItemKind.PARAMETER_ROW and col == 1:
                 return _format_value(item.value)
             if item.kind == ItemKind.PARAMETER_FIELD and col == 1:
@@ -478,6 +479,7 @@ class PropertiesModel(QAbstractItemModel):
                 kind=ItemKind.PARAMETER_ROW,
                 component_id=component_id,
                 parameter_name=str(param_name),
+                charge_reference=param_name == model.reference_position_parameter,
                 soft_lo=soft_lo,
                 soft_hi=soft_hi,
                 param_lower=param_dto.lower,
@@ -811,17 +813,6 @@ class PropertiesModel(QAbstractItemModel):
             return
 
         query = self._controller.query
-        spectra, _ = self._controller.charge_correction_options()
-        correction = next((s for s in spectra if s.id_ == spectrum_id), None)
-        if correction is not None:
-            self._root_item.append_child(
-                PropertyItem(
-                    name="Charge correction (eV)",
-                    value=correction.correction,
-                    parent=self._root_item,
-                    kind=ItemKind.SPECTRUM_INFO,
-                )
-            )
         params = self._controller.get_app_parameters()
         slice_mode = params.region_slice_display_mode
 
@@ -897,7 +888,7 @@ class PropertiesModel(QAbstractItemModel):
             for peak_index, peak_id in enumerate(peaks_ids, start=1):
                 peak_dto = query.get_component_dto(peak_id)
                 peak_item = PropertyItem(
-                    name=peak_dto.name or f"Peak {peak_index}",
+                    name=peak_label(peak_dto.name, peak_index),
                     value=query.get_peak_area(peak_id),
                     parent=region_item,
                     kind=ItemKind.COMPONENT,
@@ -1618,7 +1609,32 @@ class PropertiesNameDelegate(NameWithIdDelegate):
         """Initialize the delegate with empty hover state."""
         super().__init__(parent)
         self._hovered_index = QPersistentModelIndex()
-        self._hovered_action: Literal["optimize", "delete"] | None = None
+        self._hovered_action: Literal["optimize", "delete", "charge"] | None = None
+        self._charge_button = QPushButton("Set charge correction", parent)
+        self._charge_button.hide()
+
+    def charge_button_rect(self, index: QModelIndex | QPersistentModelIndex, rect: QRect) -> QRect:
+        """Locate the charge action beside a model's position parameter."""
+        item = index.internalPointer()
+        view = self.parent()
+        if (
+            not isinstance(item, PropertyItem)
+            or not item.charge_reference
+            or not isinstance(view, QWidget)
+        ):
+            return QRect()
+        width = min(
+            self._charge_button.sizeHint().width(),
+            rect.width() - 52,
+        )
+        height = min(self._charge_button.sizeHint().height(), rect.height() - 4)
+        return QRect(rect.right() - width - 3, rect.center().y() - height // 2, width, height)
+
+    def shows_charge_button(self, index: QModelIndex | QPersistentModelIndex) -> bool:
+        """Return whether the position row is hovered."""
+        return self._hovered_index.isValid() and _as_model_index(self._hovered_index) == (
+            _as_model_index(index)
+        )
 
     @staticmethod
     def _shows_delete(index: QModelIndex | QPersistentModelIndex) -> bool:
@@ -1664,10 +1680,12 @@ class PropertiesNameDelegate(NameWithIdDelegate):
     ) -> None:
         """Update hover target and which action glyph is under the cursor."""
         view = self.parent()
-        shows_actions = self._shows_delete(index) or self._shows_optimize(index)
+        item = index.internalPointer() if index.isValid() else None
+        is_reference = isinstance(item, PropertyItem) and item.charge_reference
+        shows_actions = self._shows_delete(index) or self._shows_optimize(index) or is_reference
         old = _as_model_index(self._hovered_index)
         new = _as_model_index(index) if index.isValid() and shows_actions else QModelIndex()
-        action: Literal["optimize", "delete"] | None = None
+        action: Literal["optimize", "delete", "charge"] | None = None
         if new.isValid() and pos is not None and isinstance(view, QTreeView):
             option = QStyleOptionViewItem()
             option.rect = view.visualRect(new)
@@ -1675,6 +1693,8 @@ class PropertiesNameDelegate(NameWithIdDelegate):
                 action = "optimize"
             elif self._shows_delete(new) and self._delete_rect(option).contains(pos):
                 action = "delete"
+            elif is_reference and self.charge_button_rect(new, option.rect).contains(pos):
+                action = "charge"
         changed = old != new or action != self._hovered_action
         self._hovered_index = (
             QPersistentModelIndex(new) if new.isValid() else QPersistentModelIndex()
@@ -1725,6 +1745,33 @@ class PropertiesNameDelegate(NameWithIdDelegate):
         """Paint action-row plus+label, or name with hover row-action icons."""
         if self._is_action_row(index):
             self._paint_action_row(painter, option, index)
+            return
+
+        charge_rect = self.charge_button_rect(index, option.rect)
+        if charge_rect.isValid() and self.shows_charge_button(index):
+            text_option = QStyleOptionViewItem(option)
+            text_option.rect = option.rect.adjusted(
+                0, 0, charge_rect.left() - option.rect.right() - 3, 0
+            )
+            super().paint(painter, text_option, index)
+            button = QStyleOptionButton()
+            button.initFrom(self._charge_button)
+            button.rect = charge_rect
+            button.state = QStyle.StateFlag.State_Enabled
+            if self._hovered_action == "charge":
+                button.state |= QStyle.StateFlag.State_MouseOver
+            self._charge_button.style().drawControl(
+                QStyle.ControlElement.CE_PushButtonBevel, button, painter, self._charge_button
+            )
+            text_rect = charge_rect.adjusted(5, 0, -5, 0)
+            label = option.fontMetrics.elidedText(
+                self._charge_button.text(), Qt.TextElideMode.ElideRight, text_rect.width()
+            )
+            painter.save()
+            painter.setFont(option.font)
+            painter.setPen(QColor(theme.TEXT))
+            painter.drawText(text_rect, Qt.AlignmentFlag.AlignCenter, label)
+            painter.restore()
             return
 
         hovered_row = self._hovered_index.isValid() and _as_model_index(
@@ -1906,6 +1953,21 @@ class PropertiesView(EditorTreeView):
                     else self._model.index(index.row(), 1, index.parent())
                 )
                 item = name_index.internalPointer()
+                if (
+                    isinstance(item, PropertyItem)
+                    and item.component_id is not None
+                    and self._name_delegate.shows_charge_button(name_index)
+                    and self._name_delegate.charge_button_rect(
+                        name_index, self.visualRect(name_index)
+                    ).contains(pos)
+                ):
+                    dialog = ChargeCorrectionDialog(
+                        self._controller, item.component_id, self.window()
+                    )
+                    dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+                    dialog.show()
+                    event.accept()
+                    return
                 if isinstance(item, PropertyItem) and item.kind == ItemKind.ACTION_ROW:
                     self._on_action_row_requested(name_index)
                     event.accept()

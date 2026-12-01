@@ -80,6 +80,21 @@ class SpectrumTreePanel(QWidget):
         self._tree.refresh()
         self._apply_filter(self._search_edit.text())
 
+    def on_controller_selection_changed(
+        self, spectrum_id: str | None, _region_id: str | None, component_id: str | None
+    ) -> None:
+        """Reveal the spectrum when another panel navigates to a component."""
+        if component_id is None or spectrum_id is None:
+            return
+        if self._tree.get_primary_spectrum_id() == spectrum_id:
+            return
+        index = self._tree.spectrum_index(spectrum_id)
+        if not index.isValid():
+            return
+        if self._tree.isRowHidden(index.row(), index.parent()):
+            self._search_edit.clear()
+        self._tree.select_spectrum_index(index)
+
     def _on_search_text_changed(self, text: str) -> None:
         """React to search box changes by updating the filter."""
         self._apply_filter(text)

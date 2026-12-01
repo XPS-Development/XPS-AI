@@ -8,7 +8,6 @@ from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import QMenu, QMessageBox, QWidget
 
 from ..controller import ControllerWrapper
-from ..dialogs.charge_correction_dialog import ChargeCorrectionDialog
 from ..dialogs.export_options_dialog import export_peaks, export_spectra
 from ..dialogs.optimize_confirm import confirm_and_optimize
 
@@ -166,13 +165,7 @@ def attach_spectrum_context_actions(
         auto_fit = QAction("Auto fit", menu)
     export_spectrum_csv = menu.addAction("Export spectrum")
     if include_model_actions:
-        correction = menu.addAction("Charge correction…")
         reset_correction = menu.addAction("Reset charge correction")
-
-        def show_correction() -> None:
-            sid = controller.selected_spectrum_id
-            if sid is not None:
-                ChargeCorrectionDialog(controller, sid, dialog_parent).exec()
 
         def reset() -> None:
             sid = controller.selected_spectrum_id
@@ -182,7 +175,6 @@ def attach_spectrum_context_actions(
                 except (ValueError, KeyError) as exc:
                     QMessageBox.warning(dialog_parent, "Charge correction", str(exc))
 
-        correction.triggered.connect(show_correction)
         reset_correction.triggered.connect(reset)
 
     state = SpectrumContextMenuActions(
